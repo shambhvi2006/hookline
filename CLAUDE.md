@@ -17,7 +17,7 @@ Same course for everyone each day, ghosts to race, a daily leaderboard, and a co
 3. **Instant restart.** Death → playable again in under 300 ms. Never add a loading screen between attempts.
 4. **Mobile first.** Most Reddit users are on phones. Touch targets ≥ 44 px, works in portrait, 60 fps on a mid-range Android. Test inline (feed) and expanded views.
 5. **Art is drawn in code** (Phaser Graphics / generated textures) in one consistent flat style, or hand-made sprites. No AI-generated images.
-6. **Small, verifiable steps.** After each change: run `npm run type-check` (or the template's equivalent), run tests, and tell me how to see the change. Commit at the end of each phase with a clear message.
+6. **Small, verifiable steps.** After each change: run `npm run test:types`, `npm run lint` and `npm run test:unit`, and tell me how to see the change. Commit at the end of each phase with a clear message.
 7. Don't touch secrets; don't add paid services; keep the bundle small (target < 3 MB total).
 
 ## Stack (from the official Devvit Phaser template)
@@ -27,19 +27,29 @@ Same course for everyone each day, ghosts to race, a daily leaderboard, and a co
 - Dev loop: `npm run dev` (playtest inside Reddit on a private test subreddit).
 - If unsure about a Devvit API, **check the installed `@devvit/*` package types and docs before writing code** — do not guess method names.
 
-## Code layout (target)
+## Code layout
 ```
 src/
-  shared/          # used by client AND server
-    sim/           # deterministic physics, course generator, solver bot, replay verifier
-    worlds/        # world + character definitions (data only)
-    types.ts
-  client/
-    splash/        # inline feed card
-    game/          # Phaser scenes: Boot, Menu, Play, Results, Characters
-  server/          # Hono routes, Redis access, scheduler jobs
-tests/             # vitest: sim determinism, generator solvability, replay verification
+  shared/            # used by client AND server (tsconfig: tools/tsconfig.shared.json)
+    sim/             # deterministic physics, course generator, solver bot, replay verifier
+      constants.ts   # all physics constants (ported from the prototype)
+      math.ts        # mulberry32, hashString, dsin, dist: the only math the sim may use
+      course.ts      # sections + course generator (prototypeCourse until Phase 2)
+      step.ts        # newPlayer, step, hookOptions (auto/high/far)
+      replay.ts      # InputRecorder, isValidLog, replay/replayCourse
+      bot.ts         # prototype bot policy -> input log
+      *.test.ts      # node:test unit tests (tsconfig: tools/tsconfig.test.json)
+    worlds/          # world + character definitions (data only)
+  client/            # Phaser game (game.html, expanded) + splash (splash.html, inline feed)
+    scenes/          # Boot, Preloader, MainMenu, Game, GameOver (template; to be replaced)
+  server/            # Hono: index.ts, routes/ (api, menu, forms, triggers), core/
 ```
+
+## Decisions
+- Tests use Node's built-in `node:test` (template's `npm run test:unit`), not vitest: no extra dependency.
+- Imports inside `src/shared/sim/` use explicit `.ts` extensions so Node can run tests directly; `rewriteRelativeImportExtensions` is on in tools/tsconfig.base.json.
+- The sim may not use `Math.sin/cos/hypot/atan2/pow` (results can differ between V8 and iOS JavaScriptCore). Use `dsin` and `dist` from math.ts; a test enforces this. The bot may use anything, because only its input log is replayed.
+- Input logs store changes only: `{ t: tick, hold, choice }`, applied on tick `t`.
 
 ## Definition of done for any feature
 Works on mobile + desktop, no console errors, deterministic sim tests pass, and it makes the game feel better within the first 10 seconds of play.

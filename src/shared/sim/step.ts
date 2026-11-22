@@ -1,0 +1,164 @@
+import {
+  AIR_DRAG,
+  DT,
+  FALL_MARGIN,
+  GRAVITY,
+  MAX_SPEED,
+  MAX_TICKS,
+  MIN_ROPE,
+  PLAYER_RADIUS,
+  RANGE,
+  REEL_SPEED,
+  ROOF_FRICTION,
+  START_VX,
+  START_X,
+  START_Y,
+  VIEW_H,
+} from './constants.ts';
+import { clamp, dist, dsin } from './math.ts';
+import type { Course, Hook, HookOptions, Input, PlayerState } from './types.ts';
+
+export const hookX = (h: Hook, tick: number): number =>
+  h.amp === 0 ? h.bx : h.bx + h.amp * dsin(tick * DT * h.freq + h.phase);
+
+export const newPlayer = (course: Course): PlayerState => ({
+  tick: 0,
+  x: START_X,
+  y: START_Y,
+  vx: START_VX,
+  vy: 0,
+  hook: -1,
+  ropeLen: 0,
+  onRoof: false,
+  maxX: START_X,
+  dead: null,
+  finished: false,
+  splitTicks: course.splits.map(() => -1),
+});
+
+/**
+ * Up to three reachable hooks (SPEC §2):
+ * - auto: the prototype's targeting (nearest, with a bonus for hooks ahead)
+ * - high: the highest reachable hook ahead (bigger, slower arc)
+ * - far:  the farthest reachable hook (flatter, faster line)
+ * When fewer hooks are reachable, the missing options fall back to `auto`.
+ */
+export const hookOptions = (course: Course, p: PlayerState, tick: number = p.tick): HookOptions => {
+  let auto = -1;
+  let autoScore = Infinity;
+  let high = -1;
+  let highY = Infinity;
+  let far = -1;
+  let farX = -Infinity;
+  const hooks = course.hooks;
+  for (let i = 0; i < hooks.length; i++) {
+    const h = hooks[i]!;
+    const hx = hookX(h, tick);
+    if (hx < p.x - 25 || hx > p.x + RANGE) continue;
+    const d = dist(hx - p.x, h.y - p.y);
+    if (d >= RANGE || h.y >= p.y + 40) continue;
+    const score = d - (hx > p.x + 20 ? 60 : 0);
+    if (score < autoScore) {
+      autoScore = score;
+      auto = i;
+    }
+    if (hx > p.x + 20) {
+      if (h.y < highY) {
+        highY = h.y;
+        high = i;
+      }
+      if (hx > farX) {
+        farX = hx;
+        far = i;
+      }
+    }
+  }
+  return { auto, high: high === -1 ? auto : high, far: far === -1 ? auto : far };
+};
+
+/** Advance one fixed tick. Mutates and returns `p`. Pure function of (course, p, input). */
+export const step = (course: Course, p: PlayerState, input: Input): PlayerState => {
+  if (p.dead || p.finished) return p;
+  p.tick++;
+  const tick = p.tick;
+
+  if (input.hold && p.hook === -1) {
+    const opts = hookOptions(course, p, tick);
+    const idx = opts[input.choice];
+    const h = course.hooks[idx];
+    if (h) {
+      p.hook = idx;
+      p.ropeLen = dist(p.x - hookX(h, tick), p.y - h.y);
+    }
+  }
+  if (!input.hold && p.hook !== -1) p.hook = -1;
+
+  p.vy += GRAVITY * DT;
+  const sp = dist(p.vx, p.vy);
+  if (sp > MAX_SPEED) {
+    p.vx *= MAX_SPEED / sp;
+    p.vy *= MAX_SPEED / sp;
+  }
+  const prevY = p.y;
+  p.x += p.vx * DT;
+  p.y += p.vy * DT;
+
+  const hook = course.hooks[p.hook];
+  if (hook) {
+    p.ropeLen = Math.max(MIN_ROPE, p.ropeLen - REEL_SPEED * DT);
+    const hx = hookX(hook, tick);
+    const dx = p.x - hx;
+    const dy = p.y - hook.y;
+    const d = dist(dx, dy);
+    if (d > p.ropeLen) {
+      // rope only pulls: project back onto the circle and remove outward velocity
+      const nx = dx / d;
+      const ny = dy / d;
+      p.x = hx + nx * p.ropeLen;
+      p.y = hook.y + ny * p.ropeLen;
+      const vr = p.vx * nx + p.vy * ny;
+      if (vr > 0) {
+        p.vx -= vr * nx;
+        p.vy -= vr * ny;
+      }
+    }
+  }
+  p.vx *= 1 - AIR_DRAG * DT;
+
+  // buildings: land on roofs, die on walls
+  const r = PLAYER_RADIUS;
+  p.onRoof = false;
+  for (const b of course.buildings) {
+    const cx = clamp(p.x, b.x, b.x + b.w);
+    const cy = clamp(p.y, b.y, b.y + b.h);
+    if (dist(p.x - cx, p.y - cy) >= r) continue;
+    const cameFromAbove = prevY + r <= b.y + 0.5 && p.vy >= 0 && p.x >= b.x && p.x <= b.x + b.w;
+    if (cameFromAbove) {
+      p.y = b.y - r;
+      p.vy = 0;
+      p.vx *= 1 - ROOF_FRICTION * DT;
+      p.onRoof = true;
+    } else {
+      p.dead = 'wall';
+    }
+  }
+
+  if (p.x > p.maxX) p.maxX = p.x;
+  for (let i = 0; i < course.splits.length; i++) {
+    if (p.splitTicks[i] === -1 && p.x >= course.splits[i]!) p.splitTicks[i] = tick;
+  }
+  if (!p.dead && p.y > VIEW_H + FALL_MARGIN) p.dead = 'fell';
+  if (!p.dead) {
+    for (const s of course.spikes) {
+      const cx = clamp(p.x, s.x, s.x + s.w);
+      const cy = clamp(p.y, s.y, s.y + s.h);
+      if (dist(p.x - cx, p.y - cy) < r) {
+        p.dead = 'spiked';
+        break;
+      }
+    }
+  }
+  if (!p.dead && p.x >= course.end) p.finished = true;
+  if (!p.dead && !p.finished && tick >= MAX_TICKS) p.dead = 'timeout';
+  return p;
+};
