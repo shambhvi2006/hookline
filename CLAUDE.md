@@ -37,7 +37,10 @@ src/
       course.ts      # sections + course generator (prototypeCourse until Phase 2)
       step.ts        # newPlayer, step, hookOptions (auto/high/far)
       replay.ts      # InputRecorder, isValidLog, replay/replayCourse
-      bot.ts         # prototype bot policy -> input log
+      bot.ts         # prototype bot policy (kept for comparison tests only)
+      solver.ts      # solver bot: policy + DFS over hook choice / grab wait / release angle
+      generator.ts   # generateCourse(seed, worldId): hooks -> solve -> skyline around the par line
+      daily.ts       # noisy bots, dailyCourse(date, worldId): seed search + difficulty band
       *.test.ts      # node:test unit tests (tsconfig: tools/tsconfig.test.json)
     worlds/          # world + character definitions (data only)
   client/            # Phaser game (game.html, expanded) + splash (splash.html, inline feed)
@@ -48,7 +51,11 @@ src/
 ## Decisions
 - Tests use Node's built-in `node:test` (template's `npm run test:unit`), not vitest: no extra dependency.
 - Imports inside `src/shared/sim/` use explicit `.ts` extensions so Node can run tests directly; `rewriteRelativeImportExtensions` is on in tools/tsconfig.base.json.
-- The sim may not use `Math.sin/cos/hypot/atan2/pow` (results can differ between V8 and iOS JavaScriptCore). Use `dsin` and `dist` from math.ts; a test enforces this. The bot may use anything, because only its input log is replayed.
+- The sim, solver, generator and daily code may not use `Math.sin/cos/hypot/atan2/pow` (results can differ between V8 and iOS JavaScriptCore). Use `dsin` and `dist` from math.ts; a test enforces this. The solver counts too, because the generator builds the skyline around its path.
+- Courses are solvable by construction: the generator solves the hooks-only layout, then places buildings and hazards a per-section clearance away from that par line (`CLEARANCE` in generator.ts). Difficulty = how far players can stray from it. Tuned so ~18% of noisy bots finish on average; deaths ramp up section by section.
+- On a roof the player keeps running at least `ROOF_RUN_SPEED` (no soft-locks).
+- Server generates `dailyCourse(date, worldId)` once per day (~50 ms) and stores the accepted seed; clients rebuild with `generateCourse(seed, worldId)`.
+- `npm run course -- 2026-11-22` prints an ASCII view of a day's course.
 - Input logs store changes only: `{ t: tick, hold, choice }`, applied on tick `t`.
 
 ## Definition of done for any feature

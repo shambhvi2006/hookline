@@ -10,6 +10,7 @@ import {
   RANGE,
   REEL_SPEED,
   ROOF_FRICTION,
+  ROOF_RUN_SPEED,
   START_VX,
   START_X,
   START_Y,
@@ -136,7 +137,7 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     if (cameFromAbove) {
       p.y = b.y - r;
       p.vy = 0;
-      p.vx *= 1 - ROOF_FRICTION * DT;
+      p.vx = Math.max(ROOF_RUN_SPEED, p.vx * (1 - ROOF_FRICTION * DT));
       p.onRoof = true;
     } else {
       p.dead = 'wall';

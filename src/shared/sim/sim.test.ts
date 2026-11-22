@@ -172,6 +172,15 @@ void test('rooftops are safe, walls kill', () => {
   assert.equal(replayCourse(wall, []).deathCause, 'wall');
 });
 
+void test('roofs keep you running (no soft-locks)', () => {
+  const roof = flatCourse({ buildings: [{ x: 0, y: 200, w: 3000, h: 360 }] });
+  const p = newPlayer(roof);
+  for (let i = 0; i < 1200; i++) step(roof, p, { hold: false, choice: 'auto' });
+  assert.equal(p.onRoof, true);
+  assert.ok(p.vx >= C.ROOF_RUN_SPEED);
+  assert.ok(p.x > 2000);
+});
+
 void test('spikes kill', () => {
   const c = flatCourse({ spikes: [{ x: 100, y: 100, w: 28, h: 200 }] });
   assert.equal(replayCourse(c, []).deathCause, 'spiked');
@@ -192,8 +201,8 @@ void test('high / far options pick different hooks when available', () => {
   assert.deepEqual(hookOptions(one, newPlayer(one)), { auto: 0, high: 0, far: 0 });
 });
 
-void test('sim has no Math.random / Date / Math.sin / Math.hypot', () => {
-  for (const f of ['constants', 'math', 'course', 'step', 'replay']) {
+void test('sim, solver and generator use no Math.random / Date / inexact Math', () => {
+  for (const f of ['constants', 'math', 'course', 'step', 'replay', 'solver', 'generator', 'daily']) {
     const src = readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(src, /Math\.random|Date\.|performance\.now|Math\.(sin|cos|hypot|atan2|pow)\b/, f);
   }

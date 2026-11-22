@@ -15,7 +15,8 @@ export const REEL_SPEED = 55; // rope shortens this many px/s while attached
 export const MIN_ROPE = 70;
 export const AIR_DRAG = 0.04; // vx *= 1 - AIR_DRAG * DT
 export const PLAYER_RADIUS = 9;
-export const ROOF_FRICTION = 1.2; // vx *= 1 - ROOF_FRICTION * DT while standing on a roof
+export const ROOF_FRICTION = 1.2; // vx *= 1 - ROOF_FRICTION * DT while standing on a roof...
+export const ROOF_RUN_SPEED = 230; // ...but never below this: on a roof you keep running (no soft-locks)
 
 export const START_X = 60;
 export const START_Y = 150;

@@ -64,6 +64,25 @@ export const replayCourse = (course: Course, log: InputLog): RunResult => {
   return toResult(course, p);
 };
 
+/** Replays a log and returns the player position every `every` ticks (for paths and ghosts). */
+export const trace = (course: Course, log: InputLog, every = 1): { x: number; y: number }[] => {
+  const p = newPlayer(course);
+  const input: Input = { hold: false, choice: 'auto' };
+  const out = [{ x: p.x, y: p.y }];
+  let i = 0;
+  while (!p.dead && !p.finished) {
+    const next = p.tick + 1;
+    while (i < log.length && log[i]!.t <= next) {
+      const e = log[i++]!;
+      input.hold = e.hold;
+      input.choice = e.choice;
+    }
+    step(course, p, input);
+    if (p.tick % every === 0) out.push({ x: p.x, y: p.y });
+  }
+  return out;
+};
+
 /** replay(seed, worldId, inputLog) from the Phase 1 spec. Uses the prototype generator until Phase 2. */
 export const replay = (seed: number, worldId: string, log: InputLog): RunResult =>
   replayCourse(prototypeCourse(seed, worldId), log);
