@@ -21,6 +21,31 @@ export const PALETTE = [
   0x2e7d32, // forest
 ] as const;
 
+/** Colours for hand-drawn pixel art. Index 0 is transparent; 1–15 map to this list. */
+export const PIXEL_PALETTE = [
+  0x14161f, // 1 ink
+  0xffffff, // 2 white
+  0xff5a5f, // 3 coral
+  0xff9f1c, // 4 tangerine
+  0xffd84a, // 5 sun
+  0x9be564, // 6 lime
+  0x2fe0b0, // 7 mint
+  0x1fb6ff, // 8 sky
+  0x3d5afe, // 9 cobalt
+  0x7c4dff, // a violet
+  0xff6ec7, // b bubblegum
+  0x8d5a3b, // c cocoa
+  0xffdbb5, // d light skin
+  0xa86b3c, // e dark skin
+  0x9aa5b1, // f steel
+] as const;
+
+export const ART_SIZE = 16;
+/** 16×16 pixels, one hex digit each (row by row). A simple starter figure to edit. */
+export const STARTER_ART =
+  '00000000000000000000011111100000000011111111000000001dddddd100000000dd1dd1dd000000000dddddd00000000000dddd00000000003333333300000003333553333000000d33333333d000000003333330000000000111111000000000099009900000000009900990000000001110011100000000000000000000';
+const ART_RE = /^[0-9a-f]{256}$/;
+
 export const SKIN_TONES = [0xffdbb5, 0xf1c08f, 0xd9a066, 0xa86b3c, 0x7a4a2a, 0x4e2f1d] as const;
 
 export const BODIES = ['round', 'tall', 'small'] as const;
@@ -49,6 +74,9 @@ export type Look = {
   rope: RopeStyle;
   ropeColor: number; // index into PALETTE
   trail: Trail;
+  /** hand-drawn pixel art (see PIXEL_PALETTE); used instead of the layered figure when useArt */
+  art: string;
+  useArt: boolean;
 };
 
 export type Preset = { name: string; look: Look };
@@ -56,19 +84,19 @@ export type Preset = { name: string; look: Look };
 export const PRESETS: readonly Preset[] = [
   {
     name: 'Kite',
-    look: { body: 'round', primary: 0, secondary: 2, pattern: 'stripes', face: 'round-eyes', skin: 1, headwear: 'spiky', hair: 1, rope: 'cord', ropeColor: 0, trail: 'ribbon' },
+    look: { body: 'round', primary: 0, secondary: 2, pattern: 'stripes', face: 'round-eyes', skin: 1, headwear: 'spiky', hair: 1, rope: 'cord', ropeColor: 0, trail: 'ribbon', art: STARTER_ART, useArt: false },
   },
   {
     name: 'Mira',
-    look: { body: 'tall', primary: 7, secondary: 4, pattern: 'stars', face: 'open-face', skin: 3, headwear: 'ponytail', hair: 8, rope: 'cord', ropeColor: 4, trail: 'bubbles' },
+    look: { body: 'tall', primary: 7, secondary: 4, pattern: 'stars', face: 'open-face', skin: 3, headwear: 'ponytail', hair: 8, rope: 'cord', ropeColor: 4, trail: 'bubbles', art: STARTER_ART, useArt: false },
   },
   {
     name: 'Bolt',
-    look: { body: 'small', primary: 2, secondary: 13, pattern: 'dots', face: 'visor', skin: 0, headwear: 'antenna', hair: 11, rope: 'chain', ropeColor: 11, trail: 'pixels' },
+    look: { body: 'small', primary: 2, secondary: 13, pattern: 'dots', face: 'visor', skin: 0, headwear: 'antenna', hair: 11, rope: 'chain', ropeColor: 11, trail: 'pixels', art: STARTER_ART, useArt: false },
   },
   {
     name: 'Fern',
-    look: { body: 'round', primary: 15, secondary: 3, pattern: 'waves', face: 'sleepy-eyes', skin: 4, headwear: 'beanie', hair: 1, rope: 'vine', ropeColor: 3, trail: 'petals' },
+    look: { body: 'round', primary: 15, secondary: 3, pattern: 'waves', face: 'sleepy-eyes', skin: 4, headwear: 'beanie', hair: 1, rope: 'vine', ropeColor: 3, trail: 'petals', art: STARTER_ART, useArt: false },
   },
 ];
 
@@ -114,6 +142,10 @@ export const parseLook = (v: unknown): Look | null => {
   if (!inList(HEADWEAR, o.headwear) || !inList(ROPES, o.rope) || !inList(TRAILS, o.trail)) return null;
   if (!idx(o.primary, PALETTE.length) || !idx(o.secondary, PALETTE.length) || !idx(o.hair, PALETTE.length)) return null;
   if (!idx(o.ropeColor, PALETTE.length) || !idx(o.skin, SKIN_TONES.length)) return null;
+  // art is optional for looks saved before pixel art existed
+  const art = o.art === undefined ? STARTER_ART : typeof o.art === 'string' && ART_RE.test(o.art) ? o.art : null;
+  if (art === null) return null;
+  const useArt = o.useArt === true;
   return {
     body: o.body,
     primary: o.primary,
@@ -126,11 +158,19 @@ export const parseLook = (v: unknown): Look | null => {
     rope: o.rope,
     ropeColor: o.ropeColor,
     trail: o.trail,
+    art,
+    useArt,
   };
 };
 
+/** Same character, ignoring the drawing when neither look uses it. */
+export const sameLook = (a: Look, b: Look): boolean => {
+  const strip = (l: Look) => ({ ...l, art: l.useArt ? l.art : '' });
+  return JSON.stringify(strip(a)) === JSON.stringify(strip(b));
+};
+
 /** A random look from unlocked options. `rand` returns [0, 1). */
-export const randomLook = (rand: () => number, p: Progress): Look => {
+export const randomLook = (rand: () => number, p: Progress, art: string = STARTER_ART): Look => {
   const pick = <T extends string>(layer: string, list: readonly T[]): T => {
     const open = list.filter((v) => isUnlocked(layer, v, p));
     return open[Math.floor(rand() * open.length)] ?? list[0]!;
@@ -151,5 +191,7 @@ export const randomLook = (rand: () => number, p: Progress): Look => {
     rope: pick('rope', ROPES),
     ropeColor: n(PALETTE.length),
     trail: pick('trail', TRAILS),
+    art,
+    useArt: false,
   };
 };

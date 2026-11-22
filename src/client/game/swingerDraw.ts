@@ -1,5 +1,5 @@
 import type * as Phaser from 'phaser';
-import { PALETTE, SKIN_TONES } from '../../shared/swinger';
+import { ART_SIZE, PALETTE, PIXEL_PALETTE, SKIN_TONES } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
 
 type G = Phaser.GameObjects.Graphics;
@@ -14,6 +14,25 @@ export const fillPoly = (g: G, pts: readonly Pt[]): void => {
   for (let i = 1; i < pts.length; i++) g.lineTo(pts[i]!.x, pts[i]!.y);
   g.closePath();
   g.fillPath();
+};
+
+const PIXEL = 1.8; // local units per drawn pixel (the figure is ~29 units tall, like the layered one)
+
+/** Draws a 16×16 hex-digit pixel string with its top-left at (x, y). Merges horizontal runs. */
+export const drawPixelArt = (g: G, art: string, x: number, y: number, cell: number, alpha = 1): void => {
+  for (let r = 0; r < ART_SIZE; r++) {
+    let c = 0;
+    while (c < ART_SIZE) {
+      const v = parseInt(art[r * ART_SIZE + c] ?? '0', 16);
+      let run = 1;
+      while (c + run < ART_SIZE && art[r * ART_SIZE + c + run] === art[r * ART_SIZE + c]) run++;
+      if (v > 0) {
+        // tiny overlap hides seams when the figure is rotated
+        g.fillStyle(PIXEL_PALETTE[v - 1] ?? 0xffffff, alpha).fillRect(x + c * cell, y + r * cell, run * cell + 0.15, cell + 0.15);
+      }
+      c += run;
+    }
+  }
 };
 
 const col = (i: number): number => PALETTE[i] ?? PALETTE[0];
@@ -48,6 +67,12 @@ export const drawSwinger = (g: G, look: Look, x: number, y: number, pose: Pose, 
   g.translateCanvas(x, y);
   g.rotateCanvas(pose.tilt);
   g.scaleCanvas(scale * (pose.facing < 0 ? -1 : 1), scale);
+
+  if (look.useArt) {
+    drawPixelArt(g, look.art, -ART_SIZE * PIXEL / 2, -ART_SIZE * PIXEL * 0.58, PIXEL, alpha);
+    g.restore();
+    return;
+  }
 
   // legs (trail behind when flying, dangle when holding)
   const kick = Math.sin(pose.t * 9) * 1.5;

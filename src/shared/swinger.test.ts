@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BODIES, DEFAULT_LOOK, HEADWEAR, PATTERNS, PRESETS, ROPES, TRAILS, UNLOCKS, isUnlocked, parseLook, randomLook } from './swinger.ts';
+import { BODIES, DEFAULT_LOOK, STARTER_ART, HEADWEAR, PATTERNS, PRESETS, ROPES, TRAILS, UNLOCKS, isUnlocked, parseLook, randomLook } from './swinger.ts';
 import { mulberry32 } from './sim/math.ts';
 
 const fresh = { finishes: 0, totalDeaths: 0, streak: 0, bestRank: null };
@@ -32,6 +32,15 @@ void test('parseLook rejects tampered looks', () => {
   assert.equal(parseLook({ ...DEFAULT_LOOK, trail: 'fire' }), null);
   // extra fields are dropped
   assert.deepEqual(parseLook({ ...DEFAULT_LOOK, admin: true }), DEFAULT_LOOK);
+  // pixel art must be exactly 256 hex digits
+  assert.equal(parseLook({ ...DEFAULT_LOOK, art: 'zz' }), null);
+  assert.equal(parseLook({ ...DEFAULT_LOOK, art: '0'.repeat(255) }), null);
+  assert.equal(parseLook({ ...DEFAULT_LOOK, art: '<script>'.padEnd(256, '0') }), null);
+  const drawn = { ...DEFAULT_LOOK, art: '1'.repeat(256), useArt: true };
+  assert.deepEqual(parseLook(drawn), drawn);
+  // looks saved before pixel art existed still load
+  const { art: _a, useArt: _u, ...old } = DEFAULT_LOOK;
+  assert.deepEqual(parseLook(old), { ...DEFAULT_LOOK, art: STARTER_ART, useArt: false });
 });
 
 void test('unlocks open with progress', () => {

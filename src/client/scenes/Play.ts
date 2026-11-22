@@ -17,8 +17,9 @@ import {
   trace,
 } from '../../shared/sim';
 import type { Choice, Course, DailyCourse, PlayerState } from '../../shared/sim';
+import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
-import { loadDay, loadLook, loadTotalAttempts, recordRun, saveDay, saveTotalAttempts } from '../game/storage';
+import { hasSeenHowTo, loadDay, loadLook, loadTotalAttempts, recordRun, saveDay, saveTotalAttempts } from '../game/storage';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
@@ -55,6 +56,8 @@ const PAR_LOOK: Look = {
   rope: 'cord',
   ropeColor: 2,
   trail: 'ribbon',
+  art: STARTER_ART,
+  useArt: false,
 };
 
 /** Today's UTC date; on localhost, `?day=YYYY-MM-DD` previews another day (dev only). */
@@ -67,6 +70,28 @@ const todayUTC = (): string => {
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 const fmt = (ticks: number): string => (ticks / 120).toFixed(2);
+const smooth = (a: number, b: number, x: number): number => {
+  const t = clamp((x - a) / (b - a), 0, 1);
+  return t * t * (3 - 2 * t);
+};
+const mixColor = (a: number, b: number, t: number): number => {
+  const ch = (c: number, s: number) => (c >> s) & 0xff;
+  const m = (s: number) => Math.round(lerp(ch(a, s), ch(b, s), t)) << s;
+  return m(16) | m(8) | m(0);
+};
+
+/** Sky keyframes for the run: sunset → dusk → night (progress 0 → 1). */
+const SKY = [
+  { at: 0, top: 0x2b2a6b, bottom: 0xff8a5c, haze: 0xff6f61 },
+  { at: 0.45, top: 0x161447, bottom: 0x7a2f6e, haze: 0x6b2a6e },
+  { at: 1, top: THEME.skyTop, bottom: THEME.skyBottom, haze: THEME.haze },
+] as const;
+const skyAt = (f: number): { top: number; bottom: number; haze: number } => {
+  const a = f < SKY[1].at ? SKY[0] : SKY[1];
+  const b = f < SKY[1].at ? SKY[1] : SKY[2];
+  const t = smooth(0, 1, (f - a.at) / (b.at - a.at));
+  return { top: mixColor(a.top, b.top, t), bottom: mixColor(a.bottom, b.bottom, t), haze: mixColor(a.haze, b.haze, t) };
+};
 
 // The daily course is the same for the whole session: build it once.
 let dailyCache: { day: string; daily: DailyCourse } | null = null;
@@ -124,6 +149,8 @@ export class Play extends Phaser.Scene {
   private zoneRight!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
   private swingerBtn!: Phaser.GameObjects.Text;
+  private howBtn!: Phaser.GameObjects.Text;
+  private live = false; // false until create() finished (first visit jumps to HowTo)
   private splitUntil = 0;
   private starText!: Phaser.GameObjects.Text;
   private twistText!: Phaser.GameObjects.Text;
@@ -149,6 +176,11 @@ export class Play extends Phaser.Scene {
   }
 
   create(): void {
+    this.live = false;
+    if (!hasSeenHowTo()) {
+      this.scene.start('HowTo');
+      return;
+    }
     this.daily = getDaily(this.day);
     this.course = this.daily.course;
     this.record = loadDay(this.day);
@@ -207,6 +239,15 @@ export class Play extends Phaser.Scene {
     this.mapNums = this.course.sections.map(() => text(14, THEME.hud, '800').setOrigin(0.5));
     this.mapStars = this.course.sections.map(() => text(11, THEME.gold, '700').setOrigin(0.5, 0));
     this.dark = this.makeDarkness();
+    this.howBtn = text(16, THEME.hud, '800')
+      .setOrigin(0.5)
+      .setText('?  How to play')
+      .setPadding(18, 13, 18, 13)
+      .setBackgroundColor('#2a2f6a')
+      .setInteractive({ useHandCursor: true });
+    this.howBtn.on('pointerup', () => {
+      if (this.mode === 'ready') this.scene.start('HowTo');
+    });
     this.swingerBtn.on('pointerup', () => {
       if (this.mode === 'ready') this.scene.start('Creator');
     });
@@ -226,6 +267,7 @@ export class Play extends Phaser.Scene {
       this.zoneRight,
       this.hintText,
       this.swingerBtn,
+      this.howBtn,
       this.starText,
       this.twistText,
       this.twistBlurb,
@@ -257,6 +299,7 @@ export class Play extends Phaser.Scene {
     this.resetRun();
     this.mode = 'ready';
     this.snapCamera();
+    this.live = true;
   }
 
   // ---------------------------------------------------------------- input
@@ -379,6 +422,7 @@ export class Play extends Phaser.Scene {
   // ---------------------------------------------------------------- frame
 
   override update(_time: number, deltaMs: number): void {
+    if (!this.live) return;
     const dt = Math.min(deltaMs / 1000, 0.1);
     if (this.mode === 'run') {
       this.acc += dt;
@@ -404,7 +448,7 @@ export class Play extends Phaser.Scene {
       if (this.trail.length > TRAIL_LEN) this.trail.shift();
     }
     this.updateCamera(pos, dt);
-    this.drawSky();
+    this.drawSky(pos);
     this.drawDynamic(pos, alpha, dt);
     this.drawForeground();
     this.drawHud(pos);
@@ -483,7 +527,15 @@ export class Play extends Phaser.Scene {
     this.splitText.setPosition(w / 2, h * 0.2);
     this.zoneLeft.setPosition(pad, h - pad);
     this.zoneRight.setPosition(w - pad, h - pad);
-    this.swingerBtn.setPosition(w / 2, h * 0.48 + 108);
+    const gap = 10;
+    const bw = this.swingerBtn.width + gap + this.howBtn.width;
+    if (bw < w - 24) {
+      this.swingerBtn.setPosition(w / 2 - bw / 2 + this.swingerBtn.width / 2, h * 0.48 + 108);
+      this.howBtn.setPosition(w / 2 + bw / 2 - this.howBtn.width / 2, h * 0.48 + 108);
+    } else {
+      this.swingerBtn.setPosition(w / 2, h * 0.48 + 100);
+      this.howBtn.setPosition(w / 2, h * 0.48 + 152);
+    }
     this.msg2.setWordWrapWidth(w - pad * 4);
     this.starText.setPosition(pad, pad + 70);
     this.twistText.setPosition(w / 2, h * 0.14);
@@ -669,15 +721,33 @@ export class Play extends Phaser.Scene {
 
   // ---------------------------------------------------------------- per-frame drawing
 
-  private drawSky(): void {
+  /** 0 = sunset at the start line, 1 = deep night at the finish. */
+  private nightness(pos: Pt): number {
+    if (this.course.twist === 'blackout') return 1;
+    return clamp(pos.x / this.course.end, 0, 1);
+  }
+
+  private drawSky(pos: Pt): void {
     const w = this.scale.width;
     const h = this.scale.height;
     const g = this.sky;
     const view = this.worldCam.worldView;
     const vy = (this.camY - (BAND_TOP + BAND_BOTTOM) / 2) * this.zoom;
+    const f = this.nightness(pos);
+    const sky = skyAt(f);
     g.clear();
-    g.fillGradientStyle(THEME.skyTop, THEME.skyTop, THEME.skyBottom, THEME.skyBottom, 1);
+    g.fillGradientStyle(sky.top, sky.top, sky.bottom, sky.bottom, 1);
     g.fillRect(0, 0, w, h);
+
+    // setting sun (first half of the run)
+    const sunT = smooth(0, 0.5, f);
+    if (sunT < 1) {
+      const sx = w * 0.22;
+      const sy = lerp(h * 0.5, h * 0.95, sunT) - vy * 0.04;
+      g.fillStyle(0xffb45c, 0.12 * (1 - sunT)).fillCircle(sx, sy, 110);
+      g.fillStyle(0xffc878, 0.2 * (1 - sunT)).fillCircle(sx, sy, 64);
+      g.fillStyle(0xffd08a, 1 - sunT * 0.6).fillCircle(sx, sy, 34);
+    }
 
     // stars (twinkle) and moon, barely moving
     const R = mulberry32(0x5ca7);
@@ -685,18 +755,22 @@ export class Play extends Phaser.Scene {
     for (let i = 0; i < 70; i++) {
       const sx = (R() * (w + 200) - view.x * 0.02) % (w + 200);
       const sy = R() * h * 0.55 - vy * 0.03;
-      const tw = 0.35 + 0.35 * Math.sin(t * (1 + R() * 2) + i);
+      const tw = (0.35 + 0.35 * Math.sin(t * (1 + R() * 2) + i)) * smooth(0.25, 0.75, f);
       g.fillStyle(THEME.star, tw).fillRect(sx < 0 ? sx + w + 200 : sx, sy, 1.6, 1.6);
     }
-    const mx = w * 0.78 - view.x * 0.01;
-    const my = h * 0.16 - vy * 0.04;
-    g.fillStyle(THEME.moon, 0.05).fillCircle(mx, my, 70);
-    g.fillStyle(THEME.moon, 0.08).fillCircle(mx, my, 44);
-    g.fillStyle(THEME.moon, 1).fillCircle(mx, my, 24);
-    g.fillStyle(THEME.skyTop, 0.12).fillCircle(mx - 7, my - 4, 5).fillCircle(mx + 6, my + 7, 3.5);
+    // rising moon (second half of the run)
+    const moonT = smooth(0.3, 0.85, f);
+    if (moonT > 0) {
+      const mx = w * 0.78 - view.x * 0.01;
+      const my = lerp(h * 0.62, h * 0.16, moonT) - vy * 0.04;
+      g.fillStyle(THEME.moon, 0.05 * moonT).fillCircle(mx, my, 70);
+      g.fillStyle(THEME.moon, 0.08 * moonT).fillCircle(mx, my, 44);
+      g.fillStyle(THEME.moon, moonT).fillCircle(mx, my, 24);
+      g.fillStyle(sky.top, 0.12 * moonT).fillCircle(mx - 7, my - 4, 5).fillCircle(mx + 6, my + 7, 3.5);
+    }
 
     // horizon haze
-    g.fillGradientStyle(THEME.haze, THEME.haze, THEME.haze, THEME.haze, 0, 0, 0.55, 0.55);
+    g.fillGradientStyle(sky.haze, sky.haze, sky.haze, sky.haze, 0, 0, 0.55, 0.55);
     g.fillRect(0, h * 0.45, w, h * 0.55);
 
     for (const l of this.layers) {
@@ -848,6 +922,8 @@ export class Play extends Phaser.Scene {
         g.fillStyle(0xfff1c9, 0.08 * fade).fillTriangle(bx, h, ex - 60, ey, ex + 60, ey);
       }
     }
+    const warm = 1 - smooth(0, 0.55, this.nightness({ x: this.camX, y: 0 }));
+    if (warm > 0) g.fillStyle(0xff8a5c, 0.1 * warm).fillRect(0, 0, w, h);
     g.fillGradientStyle(THEME.haze, THEME.haze, THEME.haze, THEME.haze, 0, 0, 0.35, 0.35);
     g.fillRect(0, h * 0.72, w, h * 0.28);
 
@@ -963,6 +1039,7 @@ export class Play extends Phaser.Scene {
     const popT = (this.time.now - this.popAt) / 700;
     this.popText.setVisible(popT < 1).setAlpha(1 - popT).setY(h * 0.22 - popT * 30);
     this.swingerBtn.setVisible(this.mode === 'ready');
+    this.howBtn.setVisible(this.mode === 'ready');
 
     // messages
     this.hintText.setVisible(false);

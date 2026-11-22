@@ -48,7 +48,8 @@ src/
   client/            # Phaser game (game.html, expanded) + splash (splash.html, inline feed)
     game.ts          # Phaser config (RESIZE scale, 3 pointers) -> Play scene
     scenes/Play.ts   # the game: sim is the source of truth, Phaser only renders
-    scenes/Creator.ts# swinger creator (tabs, live preview, locks, randomise)
+    scenes/Creator.ts# swinger creator (tabs, live preview, locks, randomise, Draw = 16x16 pixel art)
+    scenes/HowTo.ts  # 5 simple how-to cards; shown on first visit and from the start screen
     game/extrasDraw.ts  # pickups, movers, wind, billboards, twist labels
     game/swingerDraw.ts # drawSwinger / drawRope / drawTrail / fillPoly (all code-drawn)
     game/theme.ts    # Neon Night palette (moves to shared/worlds in Phase 4)
@@ -71,6 +72,13 @@ src/
 - Daily extras live in the shared sim: stars (−0.5 s each, score = ticks − 60·stars), boost rings, moving hazards (ball/drone/birds/fan), wind zones, falling billboards, and a daily twist (calm, windy, low-gravity, blackout, rush-hour, star-shower) chosen by `twistFor(date)`. Winds/gravity are placed before solving; everything else is placed around the par line and the par run is replayed at the end (anything it hits is removed). Visual surprises (train, searchlights, fireworks) are client-only.
 - Levels = the six course sections. The client shows a "LEVEL n" banner on entry and a level map (cleared state, ★ found per level) on the start/death/finish screens.
 - On localhost, `?day=YYYY-MM-DD` previews any day's course.
+- Day/night: every run goes sunset → dusk → night with progress (sky keyframes in Play.ts `SKY`); blackout days stay night.
+- Pixel avatars: `Look.art` is 256 hex digits (0 = transparent, 1–f = PIXEL_PALETTE), `useArt` switches the figure. Validated by parseLook (client + server). It is user-made art, so ghosts of other players' drawings will need a report/hide option once the server shows them.
+
+## Roadmap decisions (Nov 22)
+- Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).
+- Community levels: build → clear it yourself (server replays your clear) → publish as its own Reddit post; the post title is the level name. Two boards: fastest on the daily, and "hardest level" = lowest clear rate (min 20 attempts from 5+ players, creator's runs excluded).
+- Order: server + daily leaderboard (Phase 6) → community levels → daily post/splash (Phase 7) → endless → polish.
 - Swinger art is drawn at FIGURE_SCALE (1.25x) around the hitbox centre: cosmetic only.
 - Unlock progress is local for now (finishes, deaths, days played); `bestRank` comes from the server in Phase 6.
 - Controls: left 28% of the screen = high hook, right 28% = far hook, middle (or Space/↑) = auto. Keys: ←/A high, →/D far. The choice is latched when you press.

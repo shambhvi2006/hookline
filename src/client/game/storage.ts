@@ -107,3 +107,6 @@ export const recordRun = (today: string, finished: boolean): void => {
   if (!s.days.includes(today)) s.days = [...s.days.slice(-60), today];
   write('hookline:progress', s);
 };
+
+export const hasSeenHowTo = (): boolean => read('hookline:howto') === true;
+export const markHowToSeen = (): void => write('hookline:howto', true);

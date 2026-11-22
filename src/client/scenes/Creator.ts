@@ -1,25 +1,29 @@
 import * as Phaser from 'phaser';
 import {
+  ART_SIZE,
   BODIES,
   FACES,
   HEADWEAR,
   PALETTE,
   PATTERNS,
+  PIXEL_PALETTE,
   PRESETS,
   ROPES,
   SKIN_TONES,
+  STARTER_ART,
   TRAILS,
   UNLOCKS,
   isUnlocked,
   randomLook,
+  sameLook,
 } from '../../shared/swinger';
 import type { Look, Progress } from '../../shared/swinger';
 import { loadLook, loadProgress, saveLook } from '../game/storage';
-import { drawRope, drawSwinger, drawTrail } from '../game/swingerDraw';
+import { drawPixelArt, drawRope, drawSwinger, drawTrail } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
 
-type Tab = 'Presets' | 'Body' | 'Suit' | 'Pattern' | 'Face' | 'Head' | 'Rope' | 'Trail';
-const TABS: readonly Tab[] = ['Presets', 'Body', 'Suit', 'Pattern', 'Face', 'Head', 'Rope', 'Trail'];
+type Tab = 'Presets' | 'Draw' | 'Body' | 'Suit' | 'Pattern' | 'Face' | 'Head' | 'Rope' | 'Trail';
+const TABS: readonly Tab[] = ['Presets', 'Draw', 'Body', 'Suit', 'Pattern', 'Face', 'Head', 'Rope', 'Trail'];
 
 type Cell = {
   x: number;
@@ -31,6 +35,8 @@ type Cell = {
   draw: (g: Phaser.GameObjects.Graphics, cx: number, cy: number) => void;
   onTap: () => void;
   label?: string;
+  /** the pixel-art paint grid (handled by drag, not tap) */
+  paintGrid?: true;
 };
 
 type Header = { y: number; text: string };
@@ -39,7 +45,6 @@ const PANEL_BG = 0x0d1130;
 const CELL_BG = 0x1a2050;
 const CELL_SEL = 0xffd84a;
 const today = (): string => new Date().toISOString().slice(0, 10);
-const sameLook = (a: Look, b: Look): boolean => JSON.stringify(a) === JSON.stringify(b);
 
 export class Creator extends Phaser.Scene {
   private look!: Look;
@@ -66,6 +71,9 @@ export class Creator extends Phaser.Scene {
   private dragStart: { y: number; scroll: number; moved: boolean } | null = null;
   private toastUntil = 0;
   private trailPts: { x: number; y: number }[] = [];
+  private brush = 1; // 0 = eraser, 1-15 = PIXEL_PALETTE index + 1
+  private mirror = true;
+  private painting = false;
 
   constructor() {
     super('Creator');
@@ -185,11 +193,95 @@ export class Creator extends Phaser.Scene {
             label: pr.name,
             draw: (g, cx, cy) =>
               drawSwinger(g, pr.look, cx, cy - 6, { tilt: 0, facing: 1, holding: false, t: 0 }, 2.1),
-            onTap: set(pr.look),
+            onTap: set({ ...pr.look, art: L.art, useArt: false }),
           })),
           112,
         );
         break;
+      case 'Draw': {
+        header('Which figure do you swing as?');
+        grid(
+          (w - pad * 2 - 8) / 2,
+          [
+            { selected: !L.useArt, locked: null, label: 'Layered figure', draw: (g, cx, cy) => figure({ useArt: false }, 1.8)(g, cx, cy - 12), onTap: set({ useArt: false }) },
+            { selected: L.useArt, locked: null, label: 'My drawing', draw: (g, cx, cy) => figure({ useArt: true }, 1.8)(g, cx, cy - 12), onTap: set({ useArt: true }) },
+          ],
+          104,
+        );
+        header(this.mirror ? 'Drag to paint · mirror on' : 'Drag to paint');
+        const gs = Math.min(w - pad * 2, 360);
+        this.cells.push({
+          x: (w - gs) / 2,
+          y,
+          w: gs,
+          h: gs,
+          selected: false,
+          locked: null,
+          paintGrid: true,
+          onTap: () => undefined,
+          draw: (g, cx, cy) => {
+            const x0 = cx - gs / 2;
+            const y0 = cy - gs / 2;
+            const cell = gs / ART_SIZE;
+            for (let r = 0; r < ART_SIZE; r++)
+              for (let c = 0; c < ART_SIZE; c++)
+                g.fillStyle((r + c) % 2 ? 0x161b44 : 0x1d2352, 1).fillRect(x0 + c * cell, y0 + r * cell, cell, cell);
+            drawPixelArt(g, this.look.art, x0, y0, cell);
+            if (this.mirror) g.lineStyle(1, 0xffd84a, 0.35).lineBetween(cx, y0, cx, y0 + gs);
+          },
+        });
+        y += gs + 12;
+        header('Paint colour');
+        grid(
+          40,
+          [0, ...PIXEL_PALETTE.map((_, i) => i + 1)].map((v) => ({
+            selected: this.brush === v,
+            locked: null,
+            draw: (g: Phaser.GameObjects.Graphics, cx: number, cy: number) => {
+              if (v === 0) {
+                g.lineStyle(2, 0xa3abc4, 1).strokeRoundedRect(cx - 12, cy - 12, 24, 24, 6);
+                g.lineBetween(cx - 8, cy + 8, cx + 8, cy - 8);
+              } else g.fillStyle(PIXEL_PALETTE[v - 1] ?? 0, 1).fillRoundedRect(cx - 13, cy - 13, 26, 26, 6);
+            },
+            onTap: () => {
+              this.brush = v;
+              this.buildPanel();
+            },
+          })),
+        );
+        header('Tools');
+        grid(
+          (w - pad * 2 - 16) / 3,
+          [
+            {
+              selected: this.mirror,
+              locked: null,
+              label: this.mirror ? 'Mirror: on' : 'Mirror: off',
+              draw: (g, cx, cy) => g.lineStyle(2, 0xffd84a, 1).lineBetween(cx, cy - 16, cx, cy + 4),
+              onTap: () => {
+                this.mirror = !this.mirror;
+                this.buildPanel();
+              },
+            },
+            {
+              selected: false,
+              locked: null,
+              label: 'Clear',
+              draw: (g, cx, cy) => g.lineStyle(2, 0xa3abc4, 1).strokeRoundedRect(cx - 10, cy - 16, 20, 20, 4),
+              onTap: set({ art: '0'.repeat(ART_SIZE * ART_SIZE), useArt: true }),
+            },
+            {
+              selected: false,
+              locked: null,
+              label: 'Starter',
+              draw: (g, cx, cy) => drawPixelArt(g, STARTER_ART, cx - 12, cy - 22, 1.5),
+              onTap: set({ art: STARTER_ART, useArt: true }),
+            },
+          ],
+          64,
+        );
+        break;
+      }
       case 'Body':
         header('Body shape (looks only, same hitbox)');
         grid(76, BODIES.map((b) => ({ selected: L.body === b, locked: lockOf('body', b), draw: figure({ body: b }, 2.2), onTap: set({ body: b }) })));
@@ -293,9 +385,17 @@ export class Creator extends Phaser.Scene {
 
   private setupInput(): void {
     this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      if (this.paintAt(p.x, p.y)) {
+        this.painting = true;
+        return;
+      }
       if (p.y >= this.panelTop && p.y < this.panelBottom) this.dragStart = { y: p.y, scroll: this.scroll, moved: false };
     });
     this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (this.painting && p.isDown) {
+        this.paintAt(p.x, p.y);
+        return;
+      }
       if (!this.dragStart || !p.isDown) return;
       const dy = p.y - this.dragStart.y;
       if (Math.abs(dy) > 8) this.dragStart.moved = true;
@@ -303,11 +403,35 @@ export class Creator extends Phaser.Scene {
     });
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.setScroll(this.scroll + dy));
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      if (this.painting) {
+        this.painting = false;
+        saveLook(this.look);
+        this.buildPanel();
+        return;
+      }
       const drag = this.dragStart;
       this.dragStart = null;
       if (drag?.moved) return;
       this.tap(p.x, p.y);
     });
+  }
+
+  /** Paints the pixel under (x, y) if it is on the paint grid. Returns whether it was. */
+  private paintAt(x: number, y: number): boolean {
+    if (this.tab !== 'Draw' || y < this.panelTop || y >= this.panelBottom) return false;
+    const grid = this.cells.find((c) => c.paintGrid);
+    if (!grid) return false;
+    const py = y - this.panelTop + this.scroll;
+    if (x < grid.x || x >= grid.x + grid.w || py < grid.y || py >= grid.y + grid.h) return false;
+    const col = Math.floor(((x - grid.x) / grid.w) * ART_SIZE);
+    const row = Math.floor(((py - grid.y) / grid.h) * ART_SIZE);
+    const ch = this.brush.toString(16);
+    const art = this.look.art.split('');
+    art[row * ART_SIZE + col] = ch;
+    if (this.mirror) art[row * ART_SIZE + (ART_SIZE - 1 - col)] = ch;
+    this.look = { ...this.look, art: art.join(''), useArt: true };
+    this.drawPanel();
+    return true;
   }
 
   private setScroll(v: number): void {
@@ -327,7 +451,7 @@ export class Creator extends Phaser.Scene {
       return;
     }
     if (this.hit(this.randomBtn, x, y)) {
-      this.look = randomLook(Math.random, this.progress);
+      this.look = randomLook(Math.random, this.progress, this.look.art);
       saveLook(this.look);
       this.buildPanel();
       return;
