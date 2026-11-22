@@ -1,4 +1,6 @@
 import type { InputLog } from '../../shared/sim';
+import { DEFAULT_LOOK, parseLook } from '../../shared/swinger';
+import type { Look, Progress } from '../../shared/swinger';
 
 // Per-viewer conveniences only (best run, attempt counts). The server becomes the source
 // of truth in Phase 6; every access is wrapped because storage can be blocked in webviews.
@@ -48,3 +50,47 @@ export const loadTotalAttempts = (): number => {
 };
 
 export const saveTotalAttempts = (n: number): void => write('hookline:attempts', n);
+
+// ---------------------------------------------------------------- swinger + progress
+
+export const loadLook = (): Look => parseLook(read('hookline:look')) ?? DEFAULT_LOOK;
+export const saveLook = (look: Look): void => write('hookline:look', look);
+
+type StoredProgress = { finishes: number; totalDeaths: number; days: string[] };
+
+const loadStored = (): StoredProgress => {
+  const v = read('hookline:progress');
+  const o = typeof v === 'object' && v !== null ? (v as Partial<StoredProgress>) : {};
+  return {
+    finishes: typeof o.finishes === 'number' ? o.finishes : 0,
+    totalDeaths: typeof o.totalDeaths === 'number' ? o.totalDeaths : 0,
+    days: Array.isArray(o.days) ? o.days.filter((d): d is string => typeof d === 'string') : [],
+  };
+};
+
+/** Consecutive days played, ending today or yesterday. */
+const streakOf = (days: string[], today: string): number => {
+  const set = new Set(days);
+  const dayMs = 86_400_000;
+  let t = Date.parse(today);
+  if (!set.has(today)) t -= dayMs;
+  let n = 0;
+  while (set.has(new Date(t).toISOString().slice(0, 10))) {
+    n++;
+    t -= dayMs;
+  }
+  return n;
+};
+
+export const loadProgress = (today: string): Progress => {
+  const s = loadStored();
+  return { finishes: s.finishes, totalDeaths: s.totalDeaths, streak: streakOf(s.days, today), bestRank: null };
+};
+
+export const recordRun = (today: string, finished: boolean): void => {
+  const s = loadStored();
+  if (finished) s.finishes++;
+  else s.totalDeaths++;
+  if (!s.days.includes(today)) s.days = [...s.days.slice(-60), today];
+  write('hookline:progress', s);
+};

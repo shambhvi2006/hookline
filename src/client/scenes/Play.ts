@@ -3,7 +3,6 @@ import {
   DT,
   InputRecorder,
   MAX_SPEED,
-  PLAYER_RADIUS,
   VIEW_H,
   dailyCourse,
   hookOptions,
@@ -16,8 +15,10 @@ import {
   trace,
 } from '../../shared/sim';
 import type { Choice, Course, DailyCourse, PlayerState } from '../../shared/sim';
-import { loadDay, loadTotalAttempts, saveDay, saveTotalAttempts } from '../game/storage';
+import type { Look } from '../../shared/swinger';
+import { loadDay, loadLook, loadTotalAttempts, recordRun, saveDay, saveTotalAttempts } from '../game/storage';
 import type { DayRecord } from '../game/storage';
+import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
 
 type Mode = 'ready' | 'run' | 'dead' | 'won';
@@ -31,19 +32,45 @@ const CHUNK_TOP = -420; // world y covered by baked chunks
 const CHUNK_H = 1400;
 const BAND_TOP = -140; // vertical camera band
 const BAND_BOTTOM = VIEW_H + 50;
-const TRAIL_LEN = 16;
+const TRAIL_LEN = 22;
 const EDGE_ZONE = 0.28; // left/right fraction of the screen for high/far
+const DEPTH_X = 14; // fake-3D extrusion of buildings (px right / up)
+const DEPTH_Y = -9;
+const LAYER_W = 2048; // parallax texture width (tiles)
+const FIGURE_SCALE = 1.25; // swinger art is drawn a bit larger than the hitbox so it reads on phones
+
+const PAR_LOOK: Look = {
+  body: 'round',
+  primary: 2,
+  secondary: 2,
+  pattern: 'plain',
+  face: 'visor',
+  skin: 0,
+  headwear: 'none',
+  hair: 2,
+  rope: 'cord',
+  ropeColor: 2,
+  trail: 'ribbon',
+};
 
 const todayUTC = (): string => new Date().toISOString().slice(0, 10);
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 const fmt = (ticks: number): string => (ticks / 120).toFixed(2);
 
+// The daily course is the same for the whole session: build it once.
+let dailyCache: { day: string; daily: DailyCourse } | null = null;
+const getDaily = (day: string): DailyCourse => {
+  if (dailyCache?.day !== day) dailyCache = { day, daily: dailyCourse(day, WORLD_ID) };
+  return dailyCache.daily;
+};
+
 export class Play extends Phaser.Scene {
   private day = todayUTC();
   private daily!: DailyCourse;
   private course!: Course;
   private record!: DayRecord;
+  private look!: Look;
   private totalAttempts = 0;
 
   private p!: PlayerState;
@@ -53,6 +80,7 @@ export class Play extends Phaser.Scene {
   private endedAt = 0;
   private recorder = new InputRecorder();
   private trail: Pt[] = [];
+  private tilt = 0;
   private shownSplits = new Set<number>();
 
   private pointers = new Map<number, Choice>();
@@ -71,8 +99,9 @@ export class Play extends Phaser.Scene {
   private zoom = 1;
 
   private sky!: Phaser.GameObjects.Graphics;
-  private far!: Phaser.GameObjects.Graphics;
+  private layers: { sprite: Phaser.GameObjects.TileSprite; factor: number; h: number; anchor: number }[] = [];
   private dyn!: Phaser.GameObjects.Graphics;
+  private fore!: Phaser.GameObjects.Graphics;
   private hud!: Phaser.GameObjects.Graphics;
   private chunks: Phaser.GameObjects.Image[] = [];
   private timerText!: Phaser.GameObjects.Text;
@@ -84,6 +113,7 @@ export class Play extends Phaser.Scene {
   private zoneLeft!: Phaser.GameObjects.Text;
   private zoneRight!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
+  private swingerBtn!: Phaser.GameObjects.Text;
   private splitUntil = 0;
 
   constructor() {
@@ -91,13 +121,18 @@ export class Play extends Phaser.Scene {
   }
 
   create(): void {
-    this.daily = dailyCourse(this.day, WORLD_ID);
+    this.daily = getDaily(this.day);
     this.course = this.daily.course;
     this.record = loadDay(this.day);
+    this.look = loadLook();
     this.totalAttempts = loadTotalAttempts();
     this.parPath = trace(this.course, this.daily.parLog);
     this.parSplits = replayCourse(this.course, this.daily.parLog).splitTicks;
     this.rebuildBestPath();
+    this.pointers.clear();
+    this.keys.clear();
+    this.chunks = [];
+    this.layers = [];
 
     // cameras: sky (main, no zoom) -> world (zoomed, follows) -> hud (screen space)
     this.skyCam = this.cameras.main;
@@ -106,9 +141,10 @@ export class Play extends Phaser.Scene {
     this.hudCam = this.cameras.add(0, 0, this.scale.width, this.scale.height);
 
     this.sky = this.add.graphics();
-    this.far = this.add.graphics();
+    this.bakeLayers();
     this.bakeWorld();
     this.dyn = this.add.graphics();
+    this.fore = this.add.graphics();
     this.hud = this.add.graphics();
 
     const res = Math.min(window.devicePixelRatio || 1, 2);
@@ -126,10 +162,20 @@ export class Play extends Phaser.Scene {
     this.zoneLeft = text(13, THEME.hudMuted, '700').setOrigin(0, 1).setText('◀ HIGH');
     this.zoneRight = text(13, THEME.hudMuted, '700').setOrigin(1, 1).setText('FAR ▶');
     this.hintText = text(18, THEME.gold, '800').setOrigin(0.5);
+    this.swingerBtn = text(16, THEME.hud, '800')
+      .setOrigin(0.5)
+      .setText('✦  My swinger')
+      .setPadding(18, 13, 18, 13)
+      .setBackgroundColor('#2a2f6a')
+      .setInteractive({ useHandCursor: true });
+    this.swingerBtn.on('pointerup', () => {
+      if (this.mode === 'ready') this.scene.start('Creator');
+    });
 
-    const skyObjs = [this.sky, this.far];
+    const skyObjs = [this.sky, ...this.layers.map((l) => l.sprite)];
     const worldObjs = [...this.chunks, this.dyn];
     const hudObjs = [
+      this.fore,
       this.hud,
       this.timerText,
       this.attemptText,
@@ -140,6 +186,7 @@ export class Play extends Phaser.Scene {
       this.zoneLeft,
       this.zoneRight,
       this.hintText,
+      this.swingerBtn,
     ];
     this.skyCam.ignore([...worldObjs, ...hudObjs]);
     this.worldCam.ignore([...skyObjs, ...hudObjs]);
@@ -147,6 +194,11 @@ export class Play extends Phaser.Scene {
 
     this.setupInput();
     this.scale.on('resize', this.onResize, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.scale.off('resize', this.onResize, this);
+      this.input.keyboard?.removeAllListeners();
+      this.game.events.off(Phaser.Core.Events.BLUR, this.releaseAll, this);
+    });
     this.onResize();
     this.resetRun();
     this.mode = 'ready';
@@ -157,7 +209,8 @@ export class Play extends Phaser.Scene {
 
   private setupInput(): void {
     this.input.addPointer(2);
-    this.input.on('pointerdown', (ptr: Phaser.Input.Pointer) => {
+    this.input.on('pointerdown', (ptr: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
+      if (over.length > 0) return; // tapped a button
       const w = this.scale.width;
       const c: Choice = ptr.x < w * EDGE_ZONE ? 'high' : ptr.x > w * (1 - EDGE_ZONE) ? 'far' : 'auto';
       this.pointers.set(ptr.id, c);
@@ -191,10 +244,12 @@ export class Play extends Phaser.Scene {
       this.keys.delete(e.code);
     });
     kb?.addCapture('SPACE,UP,LEFT,RIGHT');
-    this.game.events.on(Phaser.Core.Events.BLUR, () => {
-      this.pointers.clear();
-      this.keys.clear();
-    });
+    this.game.events.on(Phaser.Core.Events.BLUR, this.releaseAll, this);
+  }
+
+  private releaseAll(): void {
+    this.pointers.clear();
+    this.keys.clear();
   }
 
   private get holding(): boolean {
@@ -221,6 +276,7 @@ export class Play extends Phaser.Scene {
     this.acc = 0;
     this.recorder = new InputRecorder();
     this.trail = [];
+    this.tilt = 0;
     this.shownSplits.clear();
     this.splitUntil = 0;
   }
@@ -231,6 +287,7 @@ export class Play extends Phaser.Scene {
     this.record.attempts++;
     this.totalAttempts++;
     saveTotalAttempts(this.totalAttempts);
+    recordRun(this.day, p.finished);
     if (p.finished) {
       this.mode = 'won';
       const isBest = this.record.bestTicks === null || p.tick < this.record.bestTicks;
@@ -281,7 +338,8 @@ export class Play extends Phaser.Scene {
     }
     this.updateCamera(pos, dt);
     this.drawSky();
-    this.drawDynamic(pos, alpha);
+    this.drawDynamic(pos, alpha, dt);
+    this.drawForeground();
     this.drawHud(pos);
   }
 
@@ -348,6 +406,7 @@ export class Play extends Phaser.Scene {
     const h = this.scale.height;
     this.worldCam.setSize(w, h);
     this.hudCam.setSize(w, h);
+    for (const l of this.layers) l.sprite.setSize(w, l.h);
     const pad = Math.max(14, Math.min(24, w * 0.04));
     this.timerText.setPosition(pad, pad + 14);
     this.attemptText.setPosition(pad, pad + 52);
@@ -357,63 +416,159 @@ export class Play extends Phaser.Scene {
     this.splitText.setPosition(w / 2, h * 0.2);
     this.zoneLeft.setPosition(pad, h - pad);
     this.zoneRight.setPosition(w - pad, h - pad);
+    this.swingerBtn.setPosition(w / 2, h * 0.58 + 120);
     this.msg2.setWordWrapWidth(w - pad * 4);
     const big = Math.min(w, h) < 420 ? 26 : 32;
     this.msg.setFontSize(big);
   }
 
-  // ---------------------------------------------------------------- baked world
+  // ---------------------------------------------------------------- baked art
+
+  /** Distant skyline layers, baked once into tiling textures and scrolled for parallax. */
+  private bakeLayers(): void {
+    const R = mulberry32(this.course.seed ^ 0xfa4);
+    const specs = [
+      { key: 'layer-far', h: 260, factor: 0.08, anchor: 0.8, body: THEME.farBuilding, win: THEME.farWindow, min: 40, max: 200, wmin: 30, wmax: 70, lit: 0.25 },
+      { key: 'layer-mid', h: 320, factor: 0.22, anchor: 0.92, body: THEME.midBuilding, win: THEME.midWindow, min: 70, max: 280, wmin: 50, wmax: 110, lit: 0.22 },
+    ];
+    for (const sp of specs) {
+      const key = `${sp.key}-${this.course.seed}`;
+      if (this.textures.exists(key)) {
+        const sprite = this.add.tileSprite(0, 0, this.scale.width, sp.h, key).setOrigin(0, 1);
+        this.layers.push({ sprite, factor: sp.factor, h: sp.h, anchor: sp.anchor });
+        continue;
+      }
+      const g = this.add.graphics();
+      let x = 0;
+      while (x < LAYER_W) {
+        const bw = Math.min(sp.wmin + R() * (sp.wmax - sp.wmin), LAYER_W - x);
+        const bh = sp.min + R() * (sp.max - sp.min);
+        const top = sp.h - bh;
+        g.fillStyle(sp.body, 1).fillRect(x, top, bw, bh);
+        if (R() < 0.3) g.fillRect(x + bw * 0.3, top - 10 - R() * 14, bw * 0.4, 14); // rooftop block
+        if (R() < 0.35) {
+          const ax = x + bw * (0.2 + R() * 0.6);
+          g.lineStyle(2, sp.body, 1).lineBetween(ax, top, ax, top - 18 - R() * 26);
+        }
+        for (let wy = top + 10; wy < sp.h - 6; wy += 14)
+          for (let wx = x + 6; wx < x + bw - 8; wx += 10)
+            if (R() < sp.lit) g.fillStyle(sp.win, 0.5 + R() * 0.5).fillRect(wx, wy, 4, 6);
+        x += bw + 2 + R() * 10;
+      }
+      g.generateTexture(key, LAYER_W, sp.h);
+      g.destroy();
+      const sprite = this.add.tileSprite(0, 0, this.scale.width, sp.h, key).setOrigin(0, 1);
+      this.layers.push({ sprite, factor: sp.factor, h: sp.h, anchor: sp.anchor });
+    }
+  }
 
   /** Buildings, hazards, gates and street are static: bake them into chunk textures once. */
   private bakeWorld(): void {
-    for (const c of this.chunks) c.destroy();
-    this.chunks = [];
     const c = this.course;
     const R = mulberry32(c.seed ^ 0x51ed);
     const start = -CHUNK_W;
     const end = c.end + CHUNK_W;
     const n = Math.ceil((end - start) / CHUNK_W);
-
-    // per-building window pattern is decided once so it doesn't change between chunks
     const lit = c.buildings.map(() => R());
+    const props = c.buildings.map(() => ({ kind: Math.floor(R() * 5), at: R() }));
 
     for (let i = 0; i < n; i++) {
       const x0 = start + i * CHUNK_W;
+      const key = `chunk-${c.seed}-${i}`;
+      if (this.textures.exists(key)) {
+        // already baked this session (e.g. coming back from the creator)
+        this.chunks.push(this.add.image(x0, CHUNK_TOP, key).setOrigin(0, 0));
+        continue;
+      }
       const g = this.add.graphics();
       g.translateCanvas(-x0, -CHUNK_TOP); // generateTexture ignores the object transform
 
-      // street
-      g.fillStyle(THEME.street, 1).fillRect(x0 - 2, VIEW_H, CHUNK_W + 4, CHUNK_TOP + CHUNK_H - VIEW_H);
+      // street: sidewalk + road + lamps
+      g.fillStyle(THEME.sidewalk, 1).fillRect(x0 - 2, VIEW_H, CHUNK_W + 4, 14);
+      g.fillStyle(THEME.street, 1).fillRect(x0 - 2, VIEW_H + 14, CHUNK_W + 4, CHUNK_TOP + CHUNK_H - VIEW_H);
+      for (let lx = Math.ceil(x0 / 180) * 180; lx < x0 + CHUNK_W; lx += 180) {
+        g.fillStyle(THEME.lamp, 0.07).fillEllipse(lx, VIEW_H + 2, 46, 14);
+        g.fillStyle(THEME.lamp, 0.9).fillRect(lx - 2, VIEW_H + 2, 4, 3);
+        for (let k = 0; k < 6; k++) g.fillStyle(0x8a93c0, 0.35).fillRect(lx + 40 + k * 18, VIEW_H + 30, 10, 2);
+      }
 
       c.buildings.forEach((b, bi) => {
-        if (b.x > x0 + CHUNK_W || b.x + b.w < x0) return;
+        if (b.x > x0 + CHUNK_W || b.x + b.w + DEPTH_X < x0) return;
+        // side face (extruded to the right) and roof face (extruded up)
+        g.fillStyle(THEME.buildingSide, 1);
+        fillPoly(g, [
+            { x: b.x + b.w, y: b.y },
+            { x: b.x + b.w + DEPTH_X, y: b.y + DEPTH_Y },
+            { x: b.x + b.w + DEPTH_X, y: VIEW_H },
+            { x: b.x + b.w, y: VIEW_H },
+          ]);
+        g.fillStyle(THEME.roofTop, 1);
+        fillPoly(g, [
+            { x: b.x, y: b.y },
+            { x: b.x + DEPTH_X, y: b.y + DEPTH_Y },
+            { x: b.x + b.w + DEPTH_X, y: b.y + DEPTH_Y },
+            { x: b.x + b.w, y: b.y },
+          ]);
+        // rooftop prop on the roof face
+        const pr = props[bi]!;
+        const px = b.x + 8 + pr.at * Math.max(0, b.w - 30);
+        const py = b.y + DEPTH_Y * 0.5;
+        if (pr.kind === 0) {
+          // water tank
+          g.fillStyle(THEME.prop, 1).fillRect(px + 2, py - 4, 2, 5).fillRect(px + 12, py - 4, 2, 5);
+          g.fillStyle(THEME.prop, 1).fillRoundedRect(px, py - 16, 16, 13, 3);
+          g.fillStyle(THEME.buildingEdge, 0.6).fillRect(px, py - 12, 16, 1.5);
+        } else if (pr.kind === 1) {
+          // antenna with warning light
+          g.lineStyle(2, THEME.prop, 1).lineBetween(px + 6, py, px + 6, py - 26);
+          g.lineStyle(1.5, THEME.prop, 1).lineBetween(px + 1, py - 16, px + 11, py - 16);
+          g.fillStyle(THEME.propLight, 0.25).fillCircle(px + 6, py - 27, 6);
+          g.fillStyle(THEME.propLight, 1).fillCircle(px + 6, py - 27, 2);
+        } else if (pr.kind === 2) {
+          // AC units
+          g.fillStyle(THEME.prop, 1).fillRect(px, py - 7, 12, 7).fillRect(px + 15, py - 7, 10, 7);
+          g.lineStyle(1, THEME.buildingEdge, 0.6).strokeCircle(px + 6, py - 3.5, 2.4);
+        }
+        // front face
         g.fillStyle(THEME.building, 1).fillRect(b.x, b.y, b.w, b.h);
-        g.fillStyle(THEME.buildingEdge, 1).fillRect(b.x, b.y, b.w, 3);
-        g.fillStyle(THEME.buildingEdge, 0.35).fillRect(b.x, b.y, 2, b.h);
-        // windows
+        g.fillStyle(THEME.buildingEdge, 1).fillRect(b.x, b.y, b.w, 2.5);
+        g.fillStyle(0xffffff, 0.04).fillRect(b.x, b.y, 3, b.h);
+        // windows, with a soft glow on lit ones
         const WR = mulberry32((c.seed + bi * 7919) >>> 0);
         const density = 0.15 + lit[bi]! * 0.5;
         for (let wy = b.y + 14; wy < VIEW_H - 10; wy += 22) {
           for (let wx = b.x + 9; wx < b.x + b.w - 12; wx += 16) {
             const on = WR() < density;
-            g.fillStyle(on ? THEME.window : THEME.windowOff, on ? 0.85 : 1).fillRect(wx, wy, 7, 10);
+            if (on) g.fillStyle(THEME.window, 0.12).fillRect(wx - 3, wy - 3, 13, 16);
+            g.fillStyle(on ? THEME.window : THEME.windowOff, on ? 0.9 : 1).fillRect(wx, wy, 7, 10);
           }
         }
+        // ground shading: buildings get darker toward the street (fake ambient occlusion)
+        for (let k = 0; k < 6; k++) g.fillStyle(0x000000, 0.06).fillRect(b.x, VIEW_H - 18 * (k + 1), b.w, 18 * (k + 1));
       });
 
       for (const s of c.spikes) {
-        if (s.x > x0 + CHUNK_W || s.x + s.w < x0) continue;
+        if (s.x > x0 + CHUNK_W || s.x + s.w + DEPTH_X < x0) continue;
         if (s.y < 0) {
-          // hanging hazard: billboard on a cable, spikes along the bottom edge
+          // hanging hazard: billboard with depth, spikes along the bottom edge
           const bottom = s.y + s.h;
+          g.fillStyle(0x16081c, 1);
+          fillPoly(g, [
+              { x: s.x + s.w, y: s.y },
+              { x: s.x + s.w + DEPTH_X * 0.6, y: s.y + DEPTH_Y * 0.6 },
+              { x: s.x + s.w + DEPTH_X * 0.6, y: bottom - 10 + DEPTH_Y * 0.6 },
+              { x: s.x + s.w, y: bottom - 10 },
+            ]);
           g.fillStyle(THEME.hazardBody, 1).fillRect(s.x, s.y, s.w, s.h - 10);
           for (let y = s.y; y < bottom - 10; y += 18) g.fillStyle(THEME.hazardStripe, 0.35).fillRect(s.x, y, s.w, 6);
+          g.fillStyle(THEME.spike, 0.18).fillRect(s.x - 4, bottom - 14, s.w + 8, 16);
           g.fillStyle(THEME.spike, 1);
           const teeth = Math.max(2, Math.round(s.w / 9));
           const tw = s.w / teeth;
           for (let k = 0; k < teeth; k++) g.fillTriangle(s.x + k * tw, bottom - 10, s.x + (k + 1) * tw, bottom - 10, s.x + (k + 0.5) * tw, bottom);
         } else {
-          // spiked roof
+          // spiked roof (with a warning glow)
+          g.fillStyle(THEME.spike, 0.15).fillRect(s.x - 2, s.y - 4, s.w + 4, s.h + 4);
           g.fillStyle(THEME.spike, 1);
           const teeth = Math.max(2, Math.round(s.w / 10));
           const tw = s.w / teeth;
@@ -433,8 +588,6 @@ export class Play extends Phaser.Scene {
         }
       }
 
-      const key = `chunk-${c.seed}-${i}`;
-      if (this.textures.exists(key)) this.textures.remove(key);
       g.generateTexture(key, CHUNK_W, CHUNK_H);
       g.destroy();
       this.chunks.push(this.add.image(x0, CHUNK_TOP, key).setOrigin(0, 0));
@@ -447,76 +600,89 @@ export class Play extends Phaser.Scene {
     const w = this.scale.width;
     const h = this.scale.height;
     const g = this.sky;
+    const view = this.worldCam.worldView;
+    const vy = (this.camY - (BAND_TOP + BAND_BOTTOM) / 2) * this.zoom;
     g.clear();
     g.fillGradientStyle(THEME.skyTop, THEME.skyTop, THEME.skyBottom, THEME.skyBottom, 1);
     g.fillRect(0, 0, w, h);
 
-    // far skyline: deterministic, parallax at 0.3x of the world camera
-    const f = this.far;
-    f.clear();
-    const view = this.worldCam.worldView;
-    const offset = view.x * 0.3;
-    const base = h * 0.86;
-    const R = mulberry32(this.course.seed ^ 0xfa4);
-    let x = -200;
-    const span = this.course.end * 0.3 + w + 400;
-    while (x < span) {
-      const bw = 40 + R() * 70;
-      const bh = 40 + R() * h * 0.26;
-      const sx = x - offset;
-      if (sx + bw > 0 && sx < w) {
-        f.fillStyle(THEME.farBuilding, 0.9).fillRect(sx, base - bh, bw, bh + h);
-        f.fillStyle(THEME.farWindow, 1);
-        for (let wy = base - bh + 10; wy < base; wy += 18) if (R() < 0.5) f.fillRect(sx + 6 + R() * (bw - 16), wy, 5, 7);
-      } else {
-        // keep RNG sequence stable regardless of visibility
-        for (let wy = base - bh + 10; wy < base; wy += 18) if (R() < 0.5) R();
-      }
-      x += bw + 4 + R() * 20;
+    // stars (twinkle) and moon, barely moving
+    const R = mulberry32(0x5ca7);
+    const t = this.time.now / 1000;
+    for (let i = 0; i < 70; i++) {
+      const sx = (R() * (w + 200) - view.x * 0.02) % (w + 200);
+      const sy = R() * h * 0.55 - vy * 0.03;
+      const tw = 0.35 + 0.35 * Math.sin(t * (1 + R() * 2) + i);
+      g.fillStyle(THEME.star, tw).fillRect(sx < 0 ? sx + w + 200 : sx, sy, 1.6, 1.6);
+    }
+    const mx = w * 0.78 - view.x * 0.01;
+    const my = h * 0.16 - vy * 0.04;
+    g.fillStyle(THEME.moon, 0.05).fillCircle(mx, my, 70);
+    g.fillStyle(THEME.moon, 0.08).fillCircle(mx, my, 44);
+    g.fillStyle(THEME.moon, 1).fillCircle(mx, my, 24);
+    g.fillStyle(THEME.skyTop, 0.12).fillCircle(mx - 7, my - 4, 5).fillCircle(mx + 6, my + 7, 3.5);
+
+    // horizon haze
+    g.fillGradientStyle(THEME.haze, THEME.haze, THEME.haze, THEME.haze, 0, 0, 0.55, 0.55);
+    g.fillRect(0, h * 0.45, w, h * 0.55);
+
+    for (const l of this.layers) {
+      l.sprite.tilePositionX = view.x * l.factor;
+      l.sprite.y = h * l.anchor - vy * l.factor * 0.6;
     }
   }
 
-  private drawFigure(g: Phaser.GameObjects.Graphics, pos: Pt, vx: number, color: number, alpha: number): void {
-    const r = PLAYER_RADIUS + 1;
-    g.fillStyle(color, alpha).fillCircle(pos.x, pos.y, r);
-    g.fillStyle(THEME.visor, alpha).fillEllipse(pos.x + (vx >= 0 ? 3 : -3), pos.y - 2, 10, 6);
-    g.fillStyle(THEME.playerTrim, alpha).fillCircle(pos.x + (vx >= 0 ? 5 : -5), pos.y - 2, 1.6);
+  private shadowY(x: number): number {
+    let y = VIEW_H;
+    for (const b of this.course.buildings) if (x >= b.x && x <= b.x + b.w && b.y < y) y = b.y;
+    return y;
   }
 
-  private ghostAt(path: Pt[], tick: number, alpha: number): Pt | null {
-    if (path.length === 0) return null;
-    const i = Math.min(path.length - 1, Math.max(0, tick));
-    const a = path[i]!;
-    const b = path[Math.min(path.length - 1, i + 1)]!;
-    return { x: lerp(a.x, b.x, alpha), y: lerp(a.y, b.y, alpha) };
-  }
-
-  private drawDynamic(pos: Pt, alpha: number): void {
+  private drawDynamic(pos: Pt, alpha: number, dt: number): void {
     const g = this.dyn;
     const c = this.course;
     const p = this.p;
     const tick = p.tick;
     const view = this.worldCam.worldView;
+    const now = this.time.now / 1000;
     g.clear();
 
-    // ghosts (par in gold, your best in blue)
-    const ghostTick = this.mode === 'run' ? tick : this.mode === 'ready' ? 0 : tick;
-    const par = this.ghostAt(this.parPath, ghostTick, alpha);
-    if (par) this.drawFigure(g, par, 1, THEME.ghostPar, 0.35);
-    const best = this.ghostAt(this.bestPath, ghostTick, alpha);
-    if (best) this.drawFigure(g, best, 1, THEME.ghostBest, 0.45);
+    // player shadow on the roof or street below
+    if (this.mode !== 'dead') {
+      const sy = this.shadowY(pos.x);
+      const d = sy - pos.y;
+      if (d > 0) {
+        const k = clamp(1 - d / 420, 0.1, 1);
+        g.fillStyle(0x000000, 0.35 * k).fillEllipse(pos.x + 4, sy + DEPTH_Y * 0.4, 26 * k + 6, 6 * k + 2);
+      }
+    }
 
-    // hooks
-    const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 180);
-    c.hooks.forEach((h) => {
+    // ghosts (par in gold, your best in your own look)
+    const ghostTick = this.mode === 'ready' ? 0 : tick;
+    const pose = (facing: number) => ({ tilt: 0, facing, holding: false, t: now });
+    const par = this.ghostAt(this.parPath, ghostTick, alpha);
+    if (par) drawSwinger(g, PAR_LOOK, par.x, par.y, pose(1), FIGURE_SCALE, 0.3);
+    const best = this.ghostAt(this.bestPath, ghostTick, alpha);
+    if (best) drawSwinger(g, this.look, best.x, best.y, pose(1), FIGURE_SCALE, 0.4);
+
+    // hooks: little lantern drones with spinning rotors and a glow
+    for (const h of c.hooks) {
       const hx = hookX(h, tick);
-      if (hx < view.x - 60 || hx > view.right + 60) return;
-      if (h.amp) g.lineStyle(2, THEME.hook, 0.18).lineBetween(h.bx - h.amp, h.y, h.bx + h.amp, h.y);
-      g.fillStyle(THEME.hook, 1).fillCircle(hx, h.y, 6);
-      g.lineStyle(2, THEME.hookRing, 0.6).strokeCircle(hx, h.y, 9);
-    });
+      if (hx < view.x - 60 || hx > view.right + 60) continue;
+      if (h.amp) g.lineStyle(2, THEME.hook, 0.15).lineBetween(h.bx - h.amp, h.y, h.bx + h.amp, h.y);
+      g.fillStyle(THEME.hook, 0.07).fillCircle(hx, h.y, 26);
+      g.fillStyle(THEME.hook, 0.12).fillCircle(hx, h.y, 15);
+      g.fillStyle(THEME.drone, 1).fillRoundedRect(hx - 9, h.y - 13, 18, 5, 2);
+      const spin = Math.abs(Math.sin(now * 30 + hx));
+      g.lineStyle(1.5, THEME.hookRing, 0.6).lineBetween(hx - 9 - 6 * spin, h.y - 14, hx - 9 + 6 * spin, h.y - 14);
+      g.lineBetween(hx + 9 - 6 * spin, h.y - 14, hx + 9 + 6 * spin, h.y - 14);
+      g.lineStyle(1.5, THEME.drone, 1).lineBetween(hx, h.y - 8, hx, h.y - 4);
+      g.fillStyle(THEME.hook, 1).fillCircle(hx, h.y, 5.5);
+      g.lineStyle(2, THEME.hookRing, 0.7).strokeCircle(hx, h.y, 8.5);
+    }
 
     // reachable options: ◀ high · ● auto · ▶ far
+    const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 180);
     if (this.mode !== 'dead' && this.mode !== 'won' && p.hook === -1) {
       const o = hookOptions(c, p, tick);
       const drawn = new Set<number>();
@@ -527,11 +693,11 @@ export class Play extends Phaser.Scene {
         if (kind === 'auto') {
           g.lineStyle(3, THEME.markerAuto, 0.55 + pulse * 0.45).strokeCircle(hx, h.y, 15 + pulse * 3);
         } else if (!drawn.has(idx)) {
-          const col = kind === 'high' ? THEME.markerHigh : THEME.markerFar;
-          g.lineStyle(2.5, col, 0.95).strokeCircle(hx, h.y, 14);
+          const colr = kind === 'high' ? THEME.markerHigh : THEME.markerFar;
+          g.lineStyle(2.5, colr, 0.95).strokeCircle(hx, h.y, 14);
           const dir = kind === 'high' ? -1 : 1;
-          const ty = h.y - 24;
-          g.fillStyle(col, 1).fillTriangle(hx + dir * 7, ty, hx - dir * 4, ty - 6, hx - dir * 4, ty + 6);
+          const ty = h.y - 26;
+          g.fillStyle(colr, 1).fillTriangle(hx + dir * 7, ty, hx - dir * 4, ty - 6, hx - dir * 4, ty + 6);
         }
         drawn.add(idx);
       };
@@ -543,32 +709,71 @@ export class Play extends Phaser.Scene {
       this.zoneRight.setAlpha(showZones && o.far !== o.auto ? 0.9 : 0.25);
     }
 
-    // trail
-    for (let i = 1; i < this.trail.length; i++) {
-      const a = this.trail[i - 1]!;
-      const b = this.trail[i]!;
-      g.lineStyle(2 + (i / this.trail.length) * 5, THEME.rope, (i / this.trail.length) * 0.35).lineBetween(a.x, a.y, b.x, b.y);
-    }
-
-    // rope
+    // trail, rope, player
+    const speed01 = clamp(Math.hypot(p.vx, p.vy) / MAX_SPEED, 0, 1);
+    drawTrail(g, this.look, this.trail, speed01);
     const hook = c.hooks[p.hook];
-    if (hook && this.mode === 'run') {
-      g.lineStyle(2.5, THEME.rope, 1).lineBetween(pos.x, pos.y, hookX(hook, tick), hook.y);
-    }
+    const hookPt = hook ? { x: hookX(hook, tick), y: hook.y } : null;
+    if (hookPt && this.mode === 'run') drawRope(g, this.look, pos, hookPt);
 
-    // player
     if (this.mode === 'dead') {
       const t = Math.min(1, (this.time.now - this.endedAt) / 300);
-      for (let k = 0; k < 10; k++) {
-        const a = (k / 10) * Math.PI * 2;
+      for (let k = 0; k < 12; k++) {
+        const a = (k / 12) * Math.PI * 2;
         g.fillStyle(k % 2 ? THEME.player : THEME.playerTrim, 1 - t).fillCircle(
-          pos.x + Math.cos(a) * 34 * t,
-          pos.y + Math.sin(a) * 34 * t,
+          pos.x + Math.cos(a) * 36 * t,
+          pos.y + Math.sin(a) * 36 * t,
           4 * (1 - t) + 1,
         );
       }
     } else {
-      this.drawFigure(g, pos, p.vx, THEME.player, 1);
+      // body tilts toward the hook when holding, leans into the motion when flying
+      const target = hookPt
+        ? Math.atan2(hookPt.x - pos.x, pos.y - hookPt.y)
+        : clamp(p.vx / 1400, -0.45, 0.45) + clamp(p.vy / 2400, -0.3, 0.3) * Math.sign(p.vx || 1);
+      this.tilt = lerp(this.tilt, target, 1 - Math.exp(-dt * (hookPt ? 30 : 8)));
+      drawSwinger(g, this.look, pos.x, pos.y, { tilt: this.tilt, facing: p.vx >= 0 ? 1 : -1, holding: !!hookPt, t: now }, FIGURE_SCALE);
+    }
+  }
+
+  private ghostAt(path: Pt[], tick: number, alpha: number): Pt | null {
+    if (path.length === 0) return null;
+    const i = Math.min(path.length - 1, Math.max(0, tick));
+    const a = path[i]!;
+    const b = path[Math.min(path.length - 1, i + 1)]!;
+    return { x: lerp(a.x, b.x, alpha), y: lerp(a.y, b.y, alpha) };
+  }
+
+  /** Foreground: power lines and poles scrolling faster than the world, plus street haze. */
+  private drawForeground(): void {
+    const g = this.fore;
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const view = this.worldCam.worldView;
+    g.clear();
+    g.fillGradientStyle(THEME.haze, THEME.haze, THEME.haze, THEME.haze, 0, 0, 0.35, 0.35);
+    g.fillRect(0, h * 0.72, w, h * 0.28);
+
+    const factor = 1.45;
+    const spacing = 700;
+    const off = (view.x * this.zoom * factor) % spacing;
+    const poleTop = h * 0.82;
+    g.lineStyle(1.5, 0x05060f, 0.75);
+    for (let k = -1; k < w / spacing + 2; k++) {
+      const x = k * spacing - off;
+      g.fillStyle(0x05060f, 0.9).fillRect(x - 4, poleTop, 8, h - poleTop);
+      g.fillRect(x - 22, poleTop + 6, 44, 4);
+      // sagging cables to the next pole
+      for (const dy of [8, 18]) {
+        const x2 = x + spacing;
+        g.beginPath();
+        g.moveTo(x - 20, poleTop + dy);
+        for (let s = 1; s <= 12; s++) {
+          const u = s / 12;
+          g.lineTo(lerp(x - 20, x2 - 20, u), poleTop + dy + Math.sin(u * Math.PI) * 26);
+        }
+        g.strokePath();
+      }
     }
   }
 
@@ -603,7 +808,8 @@ export class Play extends Phaser.Scene {
     for (const s of c.sections.slice(1)) g.fillStyle(0xffffff, 0.25).fillRect(bx + s.from * bw, by - 2, 1, 10);
     for (const d of this.daily.noisy.deaths) g.fillStyle(0xff5a5f, 0.12).fillRect(X(d) - 1, by - 3, 2, 12);
     for (const d of this.record.deaths.slice(-60)) g.fillStyle(0xff3355, 0.9).fillRect(X(d) - 1, by - 4, 2, 14);
-    if (this.record.bestMaxX > 0) g.fillStyle(THEME.ghostBest, 1).fillTriangle(X(this.record.bestMaxX), by + 9, X(this.record.bestMaxX) - 5, by + 16, X(this.record.bestMaxX) + 5, by + 16);
+    if (this.record.bestMaxX > 0)
+      g.fillStyle(THEME.ghostBest, 1).fillTriangle(X(this.record.bestMaxX), by + 9, X(this.record.bestMaxX) - 5, by + 16, X(this.record.bestMaxX) + 5, by + 16);
     const parPt = this.ghostAt(this.parPath, this.mode === 'ready' ? 0 : p.tick, 0);
     if (parPt) g.fillStyle(THEME.ghostPar, 1).fillCircle(X(parPt.x), by + 3, 4);
     g.fillStyle(0xffffff, 1).fillRoundedRect(bx, by, Math.max(6, X(pos.x) - bx), 6, 3);
@@ -621,15 +827,15 @@ export class Play extends Phaser.Scene {
         if (inside) continue;
         const sx = clamp((hk.x - view.x) * this.zoom, 22, w - 22);
         const sy = clamp((hk.y - view.y) * this.zoom, 70, h - 40);
-        const ang = Math.atan2(hk.y - (view.centerY), hk.x - view.centerX);
+        const ang = Math.atan2(hk.y - view.centerY, hk.x - view.centerX);
         const ca = Math.cos(ang);
         const sa = Math.sin(ang);
         g.fillStyle(THEME.hook, 0.9).fillTriangle(sx + ca * 10, sy + sa * 10, sx - sa * 7 - ca * 6, sy + ca * 7 - sa * 6, sx + sa * 7 - ca * 6, sy - ca * 7 - sa * 6);
       }
     }
 
-    // split delta flash
     this.splitText.setVisible(this.time.now < this.splitUntil);
+    this.swingerBtn.setVisible(this.mode === 'ready');
 
     // messages
     this.hintText.setVisible(false);
@@ -647,9 +853,7 @@ export class Play extends Phaser.Scene {
       const d = p.tick - this.daily.parTicks;
       this.msg.setText(`${fmt(p.tick)}s`).setVisible(true);
       this.msg2
-        .setText(
-          `${p.tick === this.record.bestTicks ? 'new best!  ·  ' : ''}${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))} vs par\ntap to go again`,
-        )
+        .setText(`${p.tick === this.record.bestTicks ? 'new best!  ·  ' : ''}${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))} vs par\ntap to go again`)
         .setVisible(true);
     } else {
       this.msg.setVisible(false);
@@ -667,14 +871,14 @@ export class Play extends Phaser.Scene {
     if (p.hook === -1) {
       const h = c.hooks[hookOptions(c, p).auto];
       if (h && !this.holding) {
-        const s = toScreen(hookX(h, p.tick), h.y - 30);
+        const s = toScreen(hookX(h, p.tick), h.y - 34);
         this.hintText.setText('Hold!').setColor(THEME.gold).setPosition(s.x, s.y).setVisible(true);
       }
     } else if (this.holding) {
       const h = c.hooks[p.hook]!;
       const a = Math.atan2(p.x - hookX(h, p.tick), p.y - h.y);
       if (a > 0.55 && p.vy < 0) {
-        const s = toScreen(pos.x, pos.y - 26);
+        const s = toScreen(pos.x, pos.y - 30);
         this.hintText.setText('Let go!').setColor(THEME.good).setPosition(s.x, s.y).setVisible(true);
       }
     }
