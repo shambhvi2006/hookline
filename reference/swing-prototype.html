@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swing prototype</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@500;700&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: fast, neon, a little cocky
+   IDEA: a night-city rooftop run, swinging between hooks over the drop
+   PICTURE: the playable course, large and first
+   COLOUR and TYPE: deep night blue, hot coral rope, mint hooks; Baloo 2 + Inter
+   LAYOUT: canvas left, today's board and why-it-hooks right, design notes below */
+:root{color-scheme:light dark;--bg:light-dark(#f1f3f8,#0f1220);--ink:light-dark(#141a2e,#eef1fa);--mut:light-dark(#5d6680,#a3abc4);--card:light-dark(#fff,#1a1f33);--line:light-dark(#dde2ee,#2c3350);--acc:#ff5a5f;--acc2:#2fe0b0}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:'Baloo 2',Inter,sans-serif;line-height:1.05;margin:0 0 .35em;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,46px)}h2{font-size:clamp(22px,3vw,28px)}h3{font-size:18px}
+.band{padding:clamp(18px,3vw,36px) max(4vw,16px)}
+.top{padding-bottom:4px;max-width:1240px}.top p{color:var(--mut);max-width:68ch;margin:0}
+.lab{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:clamp(18px,3vw,36px);align-items:start;max-width:1240px}
+canvas{width:100%;aspect-ratio:360/560;display:block;border-radius:20px;touch-action:none;user-select:none;-webkit-user-select:none;background:#0b0e1c;outline:none}
+.ctl{display:flex;gap:12px;margin-top:12px;flex-wrap:wrap;align-items:center}
+.ctl button{font:600 15px Inter,sans-serif;padding:10px 18px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);min-height:44px;cursor:pointer}
+.ctl span{color:var(--mut);font-size:14px}
+.kicker{color:var(--acc);font-weight:700;font-size:14px;margin:0 0 4px}
+.info section{border-top:1px solid var(--line);padding:14px 0 6px;margin-top:10px}
+.info ul{margin:8px 0 0;padding-left:22px}.info li{margin:5px 0}
+table{width:100%;border-collapse:collapse;font-size:15px;max-width:420px}
+td{padding:6px 4px;border-bottom:1px solid var(--line)}td:first-child{color:var(--mut);width:2.5em}td:last-child{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+tr.me td{color:var(--acc);font-weight:700}
+.notes{max-width:1240px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:14px;margin-top:14px}
+.grid div{background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px}
+.grid p{margin:0;color:var(--mut);font-size:15px}
+.note{color:var(--mut);font-size:14px;margin-top:16px}
+button:focus-visible,canvas:focus-visible{outline:3px solid var(--acc2);outline-offset:3px}
+@media(max-width:780px){.lab{grid-template-columns:minmax(0,1fr)}.stage{max-width:420px;width:100%;margin:0 auto}}
+</style>
+</head>
+<body>
+<header class="band top">
+<h1>Swing</h1>
+<p>Hold to grab the nearest hook. Let go to fly. One new course every day, the same for everyone. The start is gentle and the end is not. Race your own ghost and today's best.</p>
+</header>
+<main class="band lab">
+<div class="stage">
+<canvas id="cv" width="360" height="560" tabindex="0" aria-label="Swing game. Hold the mouse, a finger or the space bar to grab hooks."></canvas>
+<div class="ctl"><button id="tomorrow" type="button">Try tomorrow's course</button><span id="dayLabel"></span></div>
+</div>
+<aside class="info">
+<p class="kicker">Today's board</p>
+<h2>Prove it</h2>
+<table id="board"></table>
+<section><h3>Your day</h3><ul id="mine"><li>Attempts: 0</li></ul></section>
+<section><h3>Tips</h3><ul><li>Let go on the upswing, just after you pass under the hook.</li><li>Grab a hook on the way down to keep your speed.</li><li>The yellow ring shows which hook you'll grab.</li></ul></section>
+</aside>
+</main>
+<section class="band notes">
+<h2>Why people keep retrying</h2>
+<div class="grid">
+<div><h3>Instant restart</h3><p>Dying to running again takes one tap. A run lasts about 20 seconds, so one more try always feels cheap.</p></div>
+<div><h3>No luck, only skill</h3><p>The course is the same on every attempt and for every player. You get better by learning it, and a good time proves you can play.</p></div>
+<div><h3>Easy start, brutal end</h3><p>Hooks start close and high. Later they spread out, drop lower, start moving, and spikes appear. Everyone gets the first 20%, few see the finish.</p></div>
+<div><h3>Two ghosts to chase</h3><p>Your best run and today's top run play alongside you, so you always see exactly where you're losing time.</p></div>
+<div><h3>Graveyard on the progress bar</h3><p>Red marks show where the community died today. On Reddit, the comments fill up with "who else died at the spike garden".</p></div>
+<div><h3>Always beatable</h3><p>A test bot must finish each daily course before it's published. If it can't, the generator makes another. The bot's run is today's ghost here.</p></div>
+</div>
+<p class="note">Prototype: other players on the board and the death heatmap are simulated with noisy bots, no sound yet.</p>
+</section>
+<script>
+{
+const W=360,H=560,END=5600,G=1500,RANGE=235,MAXV=1150,DT=1/120;
+const rng=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+const hashS=s=>{let h=2166136261;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)}return h>>>0};
+function genCourse(seed){const R=rng(seed),hooks=[{bx:170,x:170,y:130,A:0,w:0,ph:0}],spikes=[];let x=170;
+ while(x<END-260){const d=x/END,gap=150+d*105+R()*45;x+=gap;const y=95+R()*(55+d*105);const mv=d>.55&&R()<.35;
+  hooks.push({bx:x,x,y,A:mv?26+R()*22:0,w:1+R()*1.1,ph:R()*6});
+  if(d>.22&&R()<.45+d*.35){const sx=x-gap*(.35+R()*.3)-14;if(d>.45&&R()<.4)spikes.push({x:sx,y:0,w:28,h:40+R()*(30+d*50)});else{const hg=110+R()*(90+d*150);spikes.push({x:sx,y:H-hg,w:28,h:hg})}}}
+ return{hooks,spikes,seed}}
+function hookPos(h,t){h.x=h.bx+(h.A?h.A*Math.sin(t*h.w+h.ph):0);return h}
+function newPlayer(){return{x:60,y:150,vx:270,vy:0,att:null,L:0,t:0,dead:false,won:false,maxX:60}}
+function target(c,p){let best=null,bd=1e9;for(const h of c.hooks){if(h.x<p.x-25||h.x>p.x+RANGE)continue;const d=Math.hypot(h.x-p.x,h.y-p.y);if(d<RANGE&&h.y<p.y+40){const score=d-(h.x>p.x+20?60:0);if(score<bd){bd=score;best=h}}}return best}
+function step(c,p,hold){p.t+=DT;for(const h of c.hooks)if(h.A)hookPos(h,p.t);
+ if(hold&&!p.att){const h=target(c,p);if(h){p.att=h;p.L=Math.hypot(p.x-h.x,p.y-h.y)}}
+ if(!hold&&p.att)p.att=null;
+ p.vy+=G*DT;const sp=Math.hypot(p.vx,p.vy);if(sp>MAXV){p.vx*=MAXV/sp;p.vy*=MAXV/sp}
+ p.x+=p.vx*DT;p.y+=p.vy*DT;
+ if(p.att){const h=p.att;p.L=Math.max(70,p.L-55*DT);const dx=p.x-h.x,dy=p.y-h.y,d=Math.hypot(dx,dy);if(d>p.L){const nx=dx/d,ny=dy/d;p.x=h.x+nx*p.L;p.y=h.y+ny*p.L;const vr=p.vx*nx+p.vy*ny;if(vr>0){p.vx-=vr*nx;p.vy-=vr*ny}}}
+ p.vx*=1-.04*DT;
+ if(p.x>p.maxX)p.maxX=p.x;
+ if(p.y>H+30)p.dead='fell';
+ for(const s of c.spikes){const cx=clampN(p.x,s.x,s.x+s.w),cy=clampN(p.y,s.y,s.y+s.h);if(Math.hypot(p.x-cx,p.y-cy)<9){p.dead='spiked';break}}
+ if(p.x>=END)p.won=true}
+function clampN(v,a,b){return v<a?a:v>b?b:v}
+function botHold(c,p){if(!p.att){const h=target(c,p);return!!(h&&h.x>p.x+30&&(p.vy>60||p.y>h.y+150))}const h=p.att;const ang=Math.atan2(p.x-h.x,p.y-h.y);if(ang>0.75&&p.vy<0)return false;if(p.vy<-380&&p.x>h.x)return false;return true}
+function runBot(c,rec){const p=newPlayer(),path=[];for(let i=0;i<120*60;i++){step(c,p,botHold(c,p));if(rec&&i%4===0)path.push([p.x,p.y]);if(p.dead||p.won)break}for(const h of c.hooks)hookPos(h,0);return{won:p.won,t:p.t,maxX:p.maxX,path,dead:p.dead}}
+function dailyCourse(day){for(let k=0;k<60;k++){const c=genCourse(hashS(day+'#'+k));const r=runBot(c,true);if(r.won){c.ghost=r;c.tries=k+1;return c}}return null}
+
+const cv=document.getElementById('cv'),X=cv.getContext('2d');
+const dpr=Math.min(3,window.devicePixelRatio||1);cv.width=W*dpr;cv.height=H*dpr;X.setTransform(dpr,0,0,dpr,0,0);
+const F='Inter,system-ui,sans-serif',FB="'Baloo 2',Inter,system-ui,sans-serif";
+function T(s,x,y,sz,c,al,font,wt){X.font=(wt||600)+' '+sz+'px '+(font||F);X.fillStyle=c;X.textAlign=al||'left';X.textBaseline='alphabetic';X.fillText(s,x,y)}
+function RR(x,y,w,h,r,fill){X.beginPath();X.roundRect(x,y,w,h,r);X.fillStyle=fill;X.fill()}
+function C(x,y,r,f){X.fillStyle=f;X.beginPath();X.arc(x,y,r,0,7);X.fill()}
+const SECT=['Warm-up','Easy street','First spikes','The gap','Spike garden','Moving parts','The gauntlet','Nightmare alley','Last stretch','The finish'];
+const sectAt=x=>SECT[Math.min(9,Math.floor(x/END*10))];
+const pct=x=>Math.min(100,Math.round(x/END*100));
+const NAMES=['u/swingqueen','u/hookline','u/ropeburn_','u/gravityisoptional','u/kulhad_king','u/sleepy_otter','u/notaspider','u/monkeybars99','u/mira_m','u/cliffhanger','u/lowkeyfalling','u/yeet_physics'];
+let dayIdx=0,course,ghostTop,heat,board,G0,P,state,best,att,deaths,camX,trail,rec,bestPath,flash,shake,hold,lastMsg,acc;
+function dayStr(){const d=new Date(2026,10,22+dayIdx);return d.toISOString().slice(0,10)}
+function noisyHeat(c){const R=rng(c.seed^99),marks=[];for(let k=0;k<160;k++){const p=newPlayer(),thr=.45+R()*.6,lag=R()*.5;let wait=0;for(let i=0;i<120*40;i++){let h;if(!p.att){const t=target(c,p);h=!!(t&&t.x>p.x+30&&(p.vy>60*(1+lag)||p.y>t.y+150))}else{const a=Math.atan2(p.x-p.att.x,p.y-p.att.y);h=!(a>thr&&p.vy<0)}step(c,p,h);if(p.dead){marks.push(p.x);break}if(p.won)break}for(const hk of c.hooks)hookPos(hk,0)}return marks}
+function loadDay(){course=dailyCourse(dayStr());ghostTop=course.ghost;heat=noisyHeat(course);
+ const R=rng(course.seed^7);board=NAMES.map((n,i)=>i===0?{n,t:ghostTop.t}:R()<.55?{n,t:ghostTop.t*(1.05+R()*.6)}:{n,p:20+Math.floor(R()*75)}).sort(cmp);
+ best=null;bestPath=null;att=0;deaths=[];document.getElementById('dayLabel').textContent='Course for '+dayStr();state='intro';reset();renderBoard()}
+function cmp(a,b){if(a.t&&b.t)return a.t-b.t;if(a.t)return-1;if(b.t)return 1;return b.p-a.p}
+function reset(){P=newPlayer();for(const h of course.hooks)hookPos(h,0);camX=0;trail=[];rec=[];flash=0;acc=0;lastMsg=null}
+function renderBoard(){const rows=board.slice();if(best){rows.push(best.t?{n:'you',t:best.t,me:1}:{n:'you',p:best.p,me:1})}rows.sort(cmp);document.getElementById('board').innerHTML=rows.slice(0,10).map((r,i)=>`<tr class="${r.me?'me':''}"><td>${i+1}</td><td>${r.n}</td><td>${r.t?r.t.toFixed(2)+'s':r.p+'%'}</td></tr>`).join('');
+ const lst=[`Attempts: ${att}`,best?(best.t?`Best: finished in ${best.t.toFixed(2)}s`:`Best: ${best.p}% (died at ${sectAt(best.p/100*END)})`):'Best: none yet'];if(deaths.length){const cnt={};deaths.forEach(x=>{const s=sectAt(x);cnt[s]=(cnt[s]||0)+1});const top=Object.entries(cnt).sort((a,b)=>b[1]-a[1])[0];lst.push(`Your nemesis: ${top[0]} (${top[1]} deaths)`)}document.getElementById('mine').innerHTML=lst.map(x=>`<li>${x}</li>`).join('')}
+function finishRun(){att++;if(P.won){const t=P.t;if(!best||!best.t||t<best.t){best={t};bestPath=rec;lastMsg={big:'Finished!',small:t.toFixed(2)+'s'+(t<=ghostTop.t?' · new #1 today':' · '+(t-ghostTop.t).toFixed(2)+'s behind #1')}}else lastMsg={big:'Finished',small:t.toFixed(2)+'s · best '+best.t.toFixed(2)+'s'};state='won'}
+ else{const p=pct(P.maxX);deaths.push(P.x);if(!best||(!best.t&&p>best.p)){const nb=!best||p>best.p;best={p};bestPath=rec;lastMsg={big:p+'%',small:(nb?'New best! ':'')+'Died at '+sectAt(P.x)}}else lastMsg={big:p+'%',small:'Died at '+sectAt(P.x)+(best.t?'':' · best '+best.p+'%')};state='dead';flash=1;shake=.3}
+ renderBoard()}
+function press(){hold=true;if(state==='intro'||state==='dead'||state==='won'){reset();state='run'}}
+function release(){hold=false}
+cv.addEventListener('pointerdown',e=>{try{cv.setPointerCapture(e.pointerId)}catch(_){}cv.focus();e.preventDefault();press()});
+cv.addEventListener('pointerup',release);cv.addEventListener('pointercancel',release);
+addEventListener('keydown',e=>{if(e.code==='Space'){e.preventDefault();if(!e.repeat)press()}});
+addEventListener('keyup',e=>{if(e.code==='Space')release()});
+document.getElementById('tomorrow').addEventListener('click',()=>{dayIdx++;loadDay()});
+const city=[0,1].map(l=>{const R=rng(77+l),a=[];let x=0;while(x<END*.6+800){const w=30+R()*50,h=60+R()*(l?120:200);a.push([x,w,h]);x+=w+R()*12}return a});
+function draw(dt){const sh=shake>0?(Math.random()-.5)*10*shake:0;X.save();X.translate(sh,0);
+ const g=X.createLinearGradient(0,0,0,H);g.addColorStop(0,'#141a3a');g.addColorStop(.7,'#2a1d4a');g.addColorStop(1,'#3b1d3f');X.fillStyle=g;X.fillRect(-10,0,W+20,H);
+ C(290,90,26,'#ffd8a8');X.globalAlpha=.25;C(290,90,40,'#ffd8a8');X.globalAlpha=1;
+ city.forEach((L,l)=>{const par=l?.5:.3;X.fillStyle=l?'#1f1838':'#191433';for(const[x,w,h]of L){const sx=x-camX*par;if(sx>W||sx+w<0)continue;X.fillRect(sx,H-h-(l?40:0),w,h+40);X.fillStyle=l?'#3a2f5c':'#2c2450';for(let wy=H-h-(l?40:0)+10;wy<H-20;wy+=18)for(let wx=sx+6;wx<sx+w-6;wx+=12)if(((wx*7+wy*13)|0)%5===0)X.fillRect(wx,wy,4,6);X.fillStyle=l?'#1f1838':'#191433'}});
+ X.fillStyle='#ff5a5f';X.globalAlpha=.35;X.fillRect(0,H-6,W,6);X.globalAlpha=1;
+ X.save();X.translate(-camX,0);
+ const fx=END;X.fillStyle='rgba(47,224,176,.18)';X.fillRect(fx,0,40,H);for(let y=0;y<H;y+=20){X.fillStyle=(y/20)%2?'#fff':'#111';X.fillRect(fx,y,10,10);X.fillStyle=(y/20)%2?'#111':'#fff';X.fillRect(fx+10,y,10,10)}
+ for(const s of course.spikes){if(s.x-camX>W+40||s.x+s.w-camX<-40)continue;X.fillStyle='#3a1630';X.fillRect(s.x,s.y,s.w,s.h);X.fillStyle='#ff5a5f';const top=s.y===0;for(let k=0;k<4;k++){const bx=s.x+k*7;X.beginPath();if(top){X.moveTo(bx,s.h);X.lineTo(bx+3.5,s.h+9);X.lineTo(bx+7,s.h)}else{X.moveTo(bx,s.y);X.lineTo(bx+3.5,s.y-9);X.lineTo(bx+7,s.y)}X.fill()}
+  for(let yy=s.y+4;yy<s.y+s.h-4;yy+=14){X.beginPath();X.moveTo(s.x,yy);X.lineTo(s.x-6,yy+5);X.lineTo(s.x,yy+10);X.moveTo(s.x+s.w,yy);X.lineTo(s.x+s.w+6,yy+5);X.lineTo(s.x+s.w,yy+10);X.fill()}}
+ const tgt=state==='run'&&!P.att?target(course,P):null;
+ for(const h of course.hooks){if(h.x-camX>W+30||h.x-camX<-30)continue;if(h.A){X.strokeStyle='rgba(47,224,176,.25)';X.lineWidth=2;X.beginPath();X.moveTo(h.bx-h.A,h.y);X.lineTo(h.bx+h.A,h.y);X.stroke()}C(h.x,h.y,7,'#2fe0b0');C(h.x,h.y,3,'#0f1220');if(h===tgt){X.strokeStyle='#ffd84a';X.lineWidth=2.5;X.beginPath();X.arc(h.x,h.y,13+Math.sin(performance.now()/90)*2,0,7);X.stroke()}}
+ const gi=Math.min(ghostTop.path.length-1,Math.floor(P.t*30));if(state!=='intro'){const gp=ghostTop.path[gi];X.globalAlpha=.45;C(gp[0],gp[1],8,'#ffd84a');X.globalAlpha=1;T('#1',gp[0],gp[1]-13,11,'#ffd84a','center',F,700);
+  if(bestPath&&bestPath.length){const bp=bestPath[Math.min(bestPath.length-1,Math.floor(P.t*30))];X.globalAlpha=.4;C(bp[0],bp[1],8,'#9fb4ff');X.globalAlpha=1;T('best',bp[0],bp[1]-13,11,'#9fb4ff','center',F,700)}}
+ for(let i=1;i<trail.length;i++){X.strokeStyle='rgba(255,90,95,'+(i/trail.length*.6).toFixed(2)+')';X.lineWidth=i/trail.length*7;X.beginPath();X.moveTo(trail[i-1][0],trail[i-1][1]);X.lineTo(trail[i][0],trail[i][1]);X.stroke()}
+ if(P.att){X.strokeStyle='#ffe9e0';X.lineWidth=2;X.beginPath();X.moveTo(P.x,P.y);X.lineTo(P.att.x,P.att.y);X.stroke()}
+ if(state!=='dead'){C(P.x,P.y,9,'#ff5a5f');C(P.x-3,P.y-3,3,'#ffd0d0')}
+ if(state==='dead')for(let k=0;k<10;k++){const a=k/10*6.28,r=(1-flash)*40;C(P.x+Math.cos(a)*r,P.y+Math.sin(a)*r,3*flash+1,'#ff5a5f')}
+ if(state==='run'&&att<3){if(!P.att&&tgt&&!hold)T('Hold!',tgt.x,tgt.y-20,16,'#ffd84a','center',FB,700);if(P.att&&hold){const a=Math.atan2(P.x-P.att.x,P.y-P.att.y);if(a>.55&&P.vy<0)T('Let go!',P.x,P.y-18,16,'#2fe0b0','center',FB,700)}}
+ X.restore();
+ if(P.y<0&&state==='run'){X.fillStyle='#ff5a5f';const ax=P.x-camX;X.beginPath();X.moveTo(ax,6);X.lineTo(ax-7,18);X.lineTo(ax+7,18);X.fill()}
+ X.restore();
+ RR(12,12,336,8,4,'rgba(255,255,255,.12)');for(const m of heat){X.fillStyle='rgba(255,90,95,.35)';X.fillRect(12+336*m/END,10,2,12)}for(const m of deaths){X.fillStyle='#ff5a5f';X.fillRect(12+336*m/END-1,8,3,16)}
+ RR(12,12,Math.max(8,336*Math.min(1,P.x/END)),8,4,'#ff5a5f');if(best&&best.p){X.fillStyle='#9fb4ff';X.fillRect(12+336*best.p/100-1,6,3,20)}X.fillStyle='#ffd84a';X.fillRect(12+336*Math.min(1,ghostTop.path[Math.min(ghostTop.path.length-1,Math.floor(P.t*30))][0]/END)-1,6,3,20);
+ T(P.t.toFixed(2)+'s',14,46,18,'#fff','left',FB,700);T(sectAt(P.x),346,44,13,'#c8cff0','right',F,700);T('attempt '+(att+(state==='run'?1:0)),346,60,11,'#8c95bd','right',F,600);
+ if(state==='intro'){X.fillStyle='rgba(8,10,22,.78)';X.fillRect(0,0,W,H);T('Swing',W/2,170,56,'#ff5a5f','center',FB,700);T('Hold to grab the nearest hook.',W/2,226,16,'#eef1fa','center',F,600);T('Let go to fly.',W/2,250,16,'#eef1fa','center',F,600);T('Don\'t fall. Don\'t touch the spikes.',W/2,274,14,'#a3abc4','center',F,500);
+  T('Today\'s #1: '+ghostTop.t.toFixed(2)+'s',W/2,330,15,'#ffd84a','center',F,700);T('Course verified beatable by the test bot',W/2,352,12,'#8c95bd','center',F,500);T('Hold anywhere (or space) to start',W/2,420,16,'#2fe0b0','center',F,700)}
+ if((state==='dead'||state==='won')&&lastMsg){RR(40,200,280,120,18,'rgba(8,10,22,.82)');T(lastMsg.big,W/2,256,40,state==='won'?'#2fe0b0':'#fff','center',FB,700);T(lastMsg.small,W/2,284,13,'#c8cff0','center',F,600);T('Hold to go again',W/2,306,13,'#2fe0b0','center',F,700)}}
+let last=performance.now();
+function frame(t){const dt=Math.min(.05,Math.max(0,(t-last)/1000));last=t;
+ try{if(state==='run'){acc+=dt;let n=0;while(acc>=DT&&n++<12){acc-=DT;step(course,P,hold);if(Math.round(P.t*120)%4===0)rec.push([P.x,P.y]);if(P.dead||P.won){finishRun();break}}
+   trail.push([P.x,P.y]);if(trail.length>16)trail.shift();camX+=(P.x-110-camX)*Math.min(1,dt*8)}
+  flash=Math.max(0,flash-dt*2);shake=Math.max(0,(shake||0)-dt);draw(dt)}catch(err){console.error(err)}
+ requestAnimationFrame(frame)}
+loadDay();requestAnimationFrame(frame);window.botHold=botHold;window.__s={get P(){return P},get course(){return course},get state(){return state},press,release,get best(){return best}};
+}
+</script>
+</body>
+</html>
