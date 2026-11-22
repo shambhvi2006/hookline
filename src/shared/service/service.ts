@@ -1,0 +1,242 @@
+// Server-side game service. Pure logic over a small key-value interface so it can be unit
+// tested with MemoryKV; src/server wires it to Devvit Redis. Lives in shared/ only so the
+// node test runner can import it; the client never imports this file.
+
+import type { BestRun, Ghost, LeaderboardResponse, LeaderboardRow, RunResponse, TodayResponse } from '../api.ts';
+import { dailyCourse } from '../sim/daily.ts';
+import { isValidLog, replayCourse } from '../sim/replay.ts';
+import type { DailyCourse } from '../sim/daily.ts';
+import { parseLook } from '../swinger.ts';
+import type { Look } from '../swinger.ts';
+import type { KV } from './kv.ts';
+
+export const WORLD_ID = 'neon-night';
+export const GRAVE_BUCKET = 100; // px per graveyard bucket
+export const MAX_ATTEMPTS_PER_DAY = 3000;
+const TOP_GHOSTS = 3;
+
+export const dayOf = (now: Date): string => now.toISOString().slice(0, 10);
+const prevDay = (day: string): string => new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+
+const K = {
+  best: (day: string, user: string) => `best:${day}:${user}`,
+  board: (day: string) => `lb:${day}`,
+  grave: (day: string) => `grave:${day}`,
+  stats: (day: string) => `stats:${day}`,
+  attempts: (day: string) => `att:${day}`,
+  look: (user: string) => `look:${user}`,
+  streak: (user: string) => `streak:${user}`,
+  bestRank: (user: string) => `bestrank:${user}`,
+};
+
+// The daily course is deterministic; cache it per server instance.
+const courseCache = new Map<string, DailyCourse>();
+export const courseFor = (day: string): DailyCourse => {
+  let c = courseCache.get(day);
+  if (!c) {
+    c = dailyCourse(day, WORLD_ID);
+    courseCache.set(day, c);
+    if (courseCache.size > 4) courseCache.delete(courseCache.keys().next().value ?? '');
+  }
+  return c;
+};
+
+const parseJson = (s: string | undefined | null): unknown => {
+  if (!s) return null;
+  try {
+    return JSON.parse(s) as unknown;
+  } catch {
+    return null;
+  }
+};
+
+const parseBest = (s: string | undefined | null): BestRun | null => {
+  const v = parseJson(s);
+  if (typeof v !== 'object' || v === null) return null;
+  const o = v as Record<string, unknown>;
+  if (typeof o.score !== 'number' || typeof o.ticks !== 'number' || typeof o.stars !== 'number' || !isValidLog(o.log)) return null;
+  return { score: o.score, ticks: o.ticks, stars: o.stars, log: o.log };
+};
+
+type Streak = { last: string; count: number };
+const parseStreak = (s: string | undefined): Streak => {
+  const v = parseJson(s);
+  if (typeof v === 'object' && v !== null) {
+    const o = v as Record<string, unknown>;
+    if (typeof o.last === 'string' && typeof o.count === 'number') return { last: o.last, count: o.count };
+  }
+  return { last: '', count: 0 };
+};
+
+const currentStreak = (s: Streak, day: string): number => (s.last === day || s.last === prevDay(day) ? s.count : 0);
+
+const rankOf = async (kv: KV, day: string, user: string): Promise<number | null> => {
+  const r = await kv.zRank(K.board(day), user);
+  return r === undefined ? null : r + 1;
+};
+
+const looksFor = async (kv: KV, users: string[]): Promise<(Look | null)[]> => {
+  if (users.length === 0) return [];
+  const raw = await kv.mGet(users.map(K.look));
+  return raw.map((s) => parseLook(parseJson(s)));
+};
+
+// ---------------------------------------------------------------- today
+
+export const getToday = async (kv: KV, user: string | null, now: Date): Promise<TodayResponse> => {
+  const day = dayOf(now);
+  const daily = courseFor(day);
+  const [topRaw, graveRaw, statsRaw] = await Promise.all([
+    kv.zRange(K.board(day), 0, TOP_GHOSTS - 1),
+    kv.hGetAll(K.grave(day)),
+    kv.hGetAll(K.stats(day)),
+  ]);
+  const topBest = await Promise.all(topRaw.map((m) => kv.get(K.best(day, m.member))));
+  const topLooks = await looksFor(kv, topRaw.map((m) => m.member));
+  const top: Ghost[] = [];
+  topRaw.forEach((m, i) => {
+    const b = parseBest(topBest[i]);
+    if (b) top.push({ username: m.member, rank: i + 1, score: b.score, stars: b.stars, log: b.log, look: topLooks[i] ?? null });
+  });
+
+  let me: TodayResponse['me'] = { best: null, rank: null, attempts: 0, streak: 0, bestRankEver: null };
+  if (user) {
+    const [best, rank, attempts, streak, bestRank] = await Promise.all([
+      kv.get(K.best(day, user)),
+      rankOf(kv, day, user),
+      kv.hGet(K.attempts(day), user),
+      kv.get(K.streak(user)),
+      kv.get(K.bestRank(user)),
+    ]);
+    me = {
+      best: parseBest(best),
+      rank,
+      attempts: Number(attempts ?? 0),
+      streak: currentStreak(parseStreak(streak), day),
+      bestRankEver: bestRank ? Number(bestRank) : null,
+    };
+  }
+
+  return {
+    type: 'today',
+    day,
+    worldId: WORLD_ID,
+    seed: daily.course.seed,
+    twist: daily.course.twist,
+    username: user,
+    me,
+    top,
+    graveyard: Object.entries(graveRaw)
+      .map(([x, n]) => ({ x: Number(x), n: Number(n) }))
+      .filter((g) => Number.isFinite(g.x) && g.n > 0),
+    stats: {
+      players: Number(statsRaw.players ?? 0),
+      attempts: Number(statsRaw.attempts ?? 0),
+      finishes: Number(statsRaw.finishes ?? 0),
+    },
+  };
+};
+
+// ---------------------------------------------------------------- runs
+
+export class RunRejected extends Error {}
+
+/**
+ * Re-simulates the submitted inputs on the server's copy of today's course and records
+ * only the server's result. The client's own claims (time, stars) are never trusted.
+ */
+export const submitRun = async (kv: KV, user: string, body: unknown, now: Date): Promise<RunResponse> => {
+  const day = dayOf(now);
+  if (typeof body !== 'object' || body === null) throw new RunRejected('bad request');
+  const { day: clientDay, log } = body as Record<string, unknown>;
+  if (clientDay !== day) throw new RunRejected('stale day');
+  if (!isValidLog(log)) throw new RunRejected('invalid input log');
+
+  const attempts = await kv.hIncrBy(K.attempts(day), user, 1);
+  if (attempts > MAX_ATTEMPTS_PER_DAY) throw new RunRejected('too many attempts today');
+
+  const { course } = courseFor(day);
+  const r = replayCourse(course, log);
+
+  // stats, streak, graveyard
+  const writes: Promise<unknown>[] = [kv.hIncrBy(K.stats(day), 'attempts', 1)];
+  if (attempts === 1) writes.push(kv.hIncrBy(K.stats(day), 'players', 1));
+  if (r.finished) writes.push(kv.hIncrBy(K.stats(day), 'finishes', 1));
+  if (r.deathX !== null) {
+    const bucket = Math.max(0, Math.floor(r.deathX / GRAVE_BUCKET) * GRAVE_BUCKET);
+    writes.push(kv.hIncrBy(K.grave(day), String(bucket), 1));
+  }
+  const streak = parseStreak(await kv.get(K.streak(user)));
+  let streakCount = currentStreak(streak, day);
+  if (streak.last !== day) {
+    streakCount = streak.last === prevDay(day) ? streak.count + 1 : 1;
+    writes.push(kv.set(K.streak(user), JSON.stringify({ last: day, count: streakCount })));
+  }
+  await Promise.all(writes);
+
+  // personal best + board
+  let newBest = false;
+  const prev = parseBest(await kv.get(K.best(day, user)));
+  if (r.finished && r.scoreTicks !== null && (!prev || r.scoreTicks < prev.score)) {
+    newBest = true;
+    const best: BestRun = { score: r.scoreTicks, ticks: r.ticks, stars: r.stars, log };
+    await kv.set(K.best(day, user), JSON.stringify(best));
+    await kv.zAdd(K.board(day), user, r.scoreTicks);
+  }
+  const rank = await rankOf(kv, day, user);
+  if (rank !== null) {
+    const prevRank = await kv.get(K.bestRank(user));
+    if (!prevRank || rank < Number(prevRank)) await kv.set(K.bestRank(user), String(rank));
+  }
+  return {
+    type: 'run',
+    finished: r.finished,
+    ticks: r.ticks,
+    stars: r.stars,
+    score: r.scoreTicks,
+    deathX: r.deathX,
+    newBest,
+    best: newBest ? r.scoreTicks : (prev?.score ?? null),
+    rank,
+    players: await kv.zCard(K.board(day)),
+    streak: streakCount,
+  };
+};
+
+// ---------------------------------------------------------------- leaderboard
+
+export const getLeaderboard = async (kv: KV, user: string | null, now: Date, limit = 50): Promise<LeaderboardResponse> => {
+  const day = dayOf(now);
+  const raw = await kv.zRange(K.board(day), 0, limit - 1);
+  const stars = await kv.mGet(raw.map((m) => K.best(day, m.member)));
+  const looks = await looksFor(kv, raw.map((m) => m.member));
+  const rows: LeaderboardRow[] = raw.map((m, i) => ({
+    rank: i + 1,
+    username: m.member,
+    score: m.score,
+    stars: parseBest(stars[i])?.stars ?? 0,
+    look: looks[i] ?? null,
+  }));
+  let me: LeaderboardRow | null = null;
+  if (user) {
+    me = rows.find((r) => r.username === user) ?? null;
+    if (!me) {
+      const [rank, best, look] = await Promise.all([rankOf(kv, day, user), kv.get(K.best(day, user)), kv.get(K.look(user))]);
+      const b = parseBest(best);
+      if (rank !== null && b) me = { rank, username: user, score: b.score, stars: b.stars, look: parseLook(parseJson(look)) };
+    }
+  }
+  return { type: 'leaderboard', day, rows, me, players: await kv.zCard(K.board(day)) };
+};
+
+// ---------------------------------------------------------------- looks
+
+export const saveLook = async (kv: KV, user: string, body: unknown): Promise<Look> => {
+  const look = parseLook(typeof body === 'object' && body !== null ? (body as Record<string, unknown>).look : null);
+  if (!look) throw new RunRejected('invalid look');
+  await kv.set(K.look(user), JSON.stringify(look));
+  return look;
+};
+
+export const getLook = async (kv: KV, user: string): Promise<Look | null> => parseLook(parseJson(await kv.get(K.look(user))));
+

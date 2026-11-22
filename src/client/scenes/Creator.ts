@@ -19,6 +19,7 @@ import {
 } from '../../shared/swinger';
 import type { Look, Progress } from '../../shared/swinger';
 import { loadLook, loadProgress, saveLook } from '../game/storage';
+import { postLook } from '../game/api';
 import { drawPixelArt, drawRope, drawSwinger, drawTrail } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
 
@@ -447,6 +448,7 @@ export class Creator extends Phaser.Scene {
   private tap(x: number, y: number): void {
     if (this.hit(this.doneBtn, x, y)) {
       saveLook(this.look);
+      void postLook(this.look); // so other players see your swinger on the board and as a ghost
       this.scene.start('Play');
       return;
     }

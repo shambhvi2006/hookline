@@ -1,93 +1,63 @@
 import { Hono } from 'hono';
-import { context, redis, reddit } from '@devvit/web/server';
-import type {
-  DecrementResponse,
-  IncrementResponse,
-  InitResponse,
-} from '../../shared/api';
-
-type ErrorResponse = {
-  status: 'error';
-  message: string;
-};
+import type { Context as HonoContext } from 'hono';
+import { context } from '@devvit/web/server';
+import type { ErrorResponse, LeaderboardResponse, LookResponse, RunResponse, TodayResponse } from '../../shared/api';
+import { RunRejected, getLeaderboard, getLook, getToday, saveLook, submitRun } from '../../shared/service/service';
+import { redisKV } from '../core/redisKV';
 
 export const api = new Hono();
 
-api.get('/init', async (c) => {
-  const { postId } = context;
+const fail = (c: HonoContext, status: 400 | 401 | 409 | 429 | 500, message: string) =>
+  c.json<ErrorResponse>({ type: 'error', message }, status);
 
-  if (!postId) {
-    console.error('API Init Error: postId not found in devvit context');
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required but missing from context',
-      },
-      400
-    );
-  }
+/** Logged-out viewers can play, but nothing is saved for them. */
+const currentUser = (): string | null => context.username ?? null;
 
+api.get('/today', async (c) => {
   try {
-    const [count, username] = await Promise.all([
-      redis.get('count'),
-      reddit.getCurrentUsername(),
-    ]);
-
-    return c.json<InitResponse>({
-      type: 'init',
-      postId: postId,
-      count: count ? parseInt(count) : 0,
-      username: username ?? 'anonymous',
-    });
-  } catch (error) {
-    console.error(`API Init Error for post ${postId}:`, error);
-    let errorMessage = 'Unknown error during initialization';
-    if (error instanceof Error) {
-      errorMessage = `Initialization failed: ${error.message}`;
-    }
-    return c.json<ErrorResponse>(
-      { status: 'error', message: errorMessage },
-      400
-    );
+    return c.json<TodayResponse>(await getToday(redisKV, currentUser(), new Date()));
+  } catch (e) {
+    console.error('today failed', e);
+    return fail(c, 500, 'could not load today');
   }
 });
 
-api.post('/increment', async (c) => {
-  const { postId } = context;
-  if (!postId) {
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required',
-      },
-      400
-    );
+api.post('/run', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to save runs');
+  try {
+    const body: unknown = await c.req.json();
+    return c.json<RunResponse>(await submitRun(redisKV, user, body, new Date()));
+  } catch (e) {
+    if (e instanceof RunRejected) return fail(c, e.message === 'stale day' ? 409 : e.message.startsWith('too many') ? 429 : 400, e.message);
+    console.error('run failed', e);
+    return fail(c, 500, 'could not save run');
   }
-
-  const count = await redis.incrBy('count', 1);
-  return c.json<IncrementResponse>({
-    count,
-    postId,
-    type: 'increment',
-  });
 });
 
-api.post('/decrement', async (c) => {
-  const { postId } = context;
-  if (!postId) {
-    return c.json<ErrorResponse>(
-      {
-        status: 'error',
-        message: 'postId is required',
-      },
-      400
-    );
+api.get('/leaderboard', async (c) => {
+  try {
+    return c.json<LeaderboardResponse>(await getLeaderboard(redisKV, currentUser(), new Date()));
+  } catch (e) {
+    console.error('leaderboard failed', e);
+    return fail(c, 500, 'could not load leaderboard');
   }
+});
 
-  const count = await redis.incrBy('count', -1);
-  return c.json<DecrementResponse>({
-    count,
-    postId,
-    type: 'decrement',
-  });
+api.get('/look', async (c) => {
+  const user = currentUser();
+  return c.json<LookResponse>({ type: 'look', look: user ? await getLook(redisKV, user) : null });
+});
+
+api.post('/look', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to save your swinger');
+  try {
+    const body: unknown = await c.req.json();
+    return c.json<LookResponse>({ type: 'look', look: await saveLook(redisKV, user, body) });
+  } catch (e) {
+    if (e instanceof RunRejected) return fail(c, 400, e.message);
+    console.error('look failed', e);
+    return fail(c, 500, 'could not save look');
+  }
 });

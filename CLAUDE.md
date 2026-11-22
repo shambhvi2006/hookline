@@ -54,7 +54,8 @@ src/
     game/swingerDraw.ts # drawSwinger / drawRope / drawTrail / fillPoly (all code-drawn)
     game/theme.ts    # Neon Night palette (moves to shared/worlds in Phase 4)
     game/storage.ts  # localStorage best run / attempts (try/catch; server takes over in Phase 6)
-  server/            # Hono: index.ts, routes/ (api, menu, forms, triggers), core/
+  shared/service/    # game service (today/run/leaderboard/look) over a KV interface + MemoryKV; unit-tested
+  server/            # Hono: index.ts, routes/api.ts (thin: context.username + service), core/redisKV.ts adapter
 ```
 
 ## Decisions
@@ -74,6 +75,14 @@ src/
 - On localhost, `?day=YYYY-MM-DD` previews any day's course.
 - Day/night: every run goes sunset → dusk → night with progress (sky keyframes in Play.ts `SKY`); blackout days stay night.
 - Pixel avatars: `Look.art` is 256 hex digits (0 = transparent, 1–f = PIXEL_PALETTE), `useArt` switches the figure. Validated by parseLook (client + server). It is user-made art, so ghosts of other players' drawings will need a report/hide option once the server shows them.
+
+## Server (Phase 6)
+- `permissions.redis: true` in devvit.json is required (Redis is off by default). Changing devvit.json needs a playtest restart.
+- Identity = `context.username`; logged-out viewers can play but runs aren't saved.
+- POST /api/run re-simulates the input log on the server's course for the server's UTC day; only the server's result is stored. Wrong day → 409, bad log → 400, > 3000 attempts/day → 429.
+- Redis keys: best:{day}:{user} (JSON run incl. log), lb:{day} (zset, score = ticks − 60·stars), grave:{day} (100-px buckets), stats:{day}, att:{day}, look:{user}, streak:{user}, bestrank:{user}.
+- Client calls fail soft (game works offline); runs are submitted in the background and never delay a restart.
+- Other players' pixel drawings can be hidden from the Leaderboard screen ("Hide players' drawings").
 
 ## Roadmap decisions (Nov 22)
 - Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).

@@ -97,8 +97,25 @@ const streakOf = (days: string[], today: string): number => {
 
 export const loadProgress = (today: string): Progress => {
   const s = loadStored();
-  return { finishes: s.finishes, totalDeaths: s.totalDeaths, streak: streakOf(s.days, today), bestRank: null };
+  const rank = read('hookline:bestRank');
+  const streak = read('hookline:serverStreak');
+  return {
+    finishes: s.finishes,
+    totalDeaths: s.totalDeaths,
+    streak: Math.max(streakOf(s.days, today), typeof streak === 'number' ? streak : 0),
+    bestRank: typeof rank === 'number' ? rank : null,
+  };
 };
+
+/** Server facts that unlock items (best daily rank ever, current streak). */
+export const saveServerProgress = (bestRank: number | null, streak: number): void => {
+  const prev = read('hookline:bestRank');
+  if (bestRank !== null && (typeof prev !== 'number' || bestRank < prev)) write('hookline:bestRank', bestRank);
+  write('hookline:serverStreak', streak);
+};
+
+export const loadHideArt = (): boolean => read('hookline:hideArt') === true;
+export const saveHideArt = (v: boolean): void => write('hookline:hideArt', v);
 
 export const recordRun = (today: string, finished: boolean): void => {
   const s = loadStored();

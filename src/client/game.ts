@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { Creator } from './scenes/Creator';
 import { HowTo } from './scenes/HowTo';
+import { Leaderboard } from './scenes/Leaderboard';
 import { Play } from './scenes/Play';
 
 const config: Phaser.Types.Core.GameConfig = {
@@ -14,7 +15,7 @@ const config: Phaser.Types.Core.GameConfig = {
   input: { activePointers: 3 },
   render: { antialias: true },
   fps: { target: 60 },
-  scene: [Play, Creator, HowTo],
+  scene: [Play, Creator, HowTo, Leaderboard],
 };
 
 document.addEventListener('DOMContentLoaded', () => {

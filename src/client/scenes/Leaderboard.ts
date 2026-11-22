@@ -1,0 +1,171 @@
+import * as Phaser from 'phaser';
+import type { LeaderboardResponse, LeaderboardRow } from '../../shared/api';
+import { DEFAULT_LOOK } from '../../shared/swinger';
+import { fetchLeaderboard } from '../game/api';
+import { loadHideArt, saveHideArt } from '../game/storage';
+import { drawSwinger } from '../game/swingerDraw';
+import { FONT, THEME } from '../game/theme';
+
+const ROW_H = 54;
+const fmt = (ticks: number): string => (ticks / 120).toFixed(2);
+
+export class Leaderboard extends Phaser.Scene {
+  private board: LeaderboardResponse | null = null;
+  private status: 'loading' | 'ready' | 'offline' = 'loading';
+  private g!: Phaser.GameObjects.Graphics;
+  private title!: Phaser.GameObjects.Text;
+  private sub!: Phaser.GameObjects.Text;
+  private back!: Phaser.GameObjects.Text;
+  private hideBtn!: Phaser.GameObjects.Text;
+  private rowTexts: Phaser.GameObjects.Text[][] = [];
+  private scroll = 0;
+  private drag: { y: number; scroll: number } | null = null;
+  private hideArt = false;
+
+  constructor() {
+    super('Leaderboard');
+  }
+
+  create(): void {
+    this.board = null;
+    this.status = 'loading';
+    this.scroll = 0;
+    this.rowTexts = [];
+    this.hideArt = loadHideArt();
+    const res = Math.min(window.devicePixelRatio || 1, 2);
+    const text = (size: number, color: string, weight = '700'): Phaser.GameObjects.Text =>
+      this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(3);
+    this.cameras.main.setBackgroundColor(THEME.skyTop);
+    this.g = this.add.graphics().setDepth(1);
+    this.title = text(24, THEME.hud, '800').setText("Today's fastest");
+    this.sub = text(13, THEME.hudMuted, '600');
+    this.back = text(16, '#0b0e1c', '800').setText('◀ Back').setPadding(20, 12, 20, 12).setBackgroundColor('#ffd84a').setDepth(5);
+    this.hideBtn = text(13, THEME.hud, '700').setPadding(12, 10, 12, 10).setBackgroundColor('#2a2f6a').setDepth(5);
+
+    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+      this.drag = { y: p.y, scroll: this.scroll };
+    });
+    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+      if (this.drag && p.isDown) this.setScroll(this.drag.scroll - (p.y - this.drag.y));
+    });
+    this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.setScroll(this.scroll + dy));
+    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+      const moved = this.drag ? Math.abs(p.y - this.drag.y) > 8 : false;
+      this.drag = null;
+      if (moved) return;
+      if (this.back.getBounds().contains(p.x, p.y)) this.scene.start('Play');
+      else if (this.hideBtn.getBounds().contains(p.x, p.y)) {
+        this.hideArt = !this.hideArt;
+        saveHideArt(this.hideArt);
+      }
+    });
+    this.input.keyboard?.on('keydown-ESC', () => this.scene.start('Play'));
+    this.scale.on('resize', this.layout, this);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off('resize', this.layout, this));
+    this.layout();
+
+    void fetchLeaderboard().then((d) => {
+      if (!this.scene.isActive()) return;
+      this.board = d;
+      this.status = d ? 'ready' : 'offline';
+      this.buildRows();
+    });
+  }
+
+  private rows(): LeaderboardRow[] {
+    return this.board?.rows ?? [];
+  }
+
+  private buildRows(): void {
+    for (const r of this.rowTexts) for (const t of r) t.destroy();
+    this.rowTexts = [];
+    const res = Math.min(window.devicePixelRatio || 1, 2);
+    const mk = (size: number, color: string, weight = '700') =>
+      this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(2);
+    const all = [...this.rows()];
+    const me = this.board?.me;
+    if (me && !all.some((r) => r.username === me.username)) all.push(me);
+    for (const r of all) {
+      const mine = r.username === me?.username;
+      this.rowTexts.push([
+        mk(18, r.rank <= 3 ? THEME.gold : THEME.hud, '800').setText(`${r.rank}`).setOrigin(0.5),
+        mk(15, mine ? THEME.gold : THEME.hud, '800').setText(r.username).setOrigin(0, 0.5),
+        mk(16, THEME.hud, '800').setText(`${fmt(r.score)}s`).setOrigin(1, 0.5),
+        mk(12, THEME.gold, '700').setText(r.stars ? `★${r.stars}` : '').setOrigin(1, 0.5),
+      ]);
+    }
+    this.layout();
+  }
+
+  private listTop(): number {
+    return 96;
+  }
+  private listBottom(): number {
+    return this.scale.height - 76;
+  }
+
+  private setScroll(v: number): void {
+    const n = this.rowTexts.length;
+    const max = Math.max(0, n * ROW_H - (this.listBottom() - this.listTop()));
+    this.scroll = Math.max(0, Math.min(max, v));
+  }
+
+  private layout(): void {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    this.title.setPosition(16, 16);
+    this.back.setPosition(16, h - 16 - this.back.height);
+    this.hideBtn.setPosition(w - 16 - this.hideBtn.width, h - 16 - this.hideBtn.height);
+  }
+
+  override update(time: number): void {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const g = this.g;
+    const t = time / 1000;
+    g.clear();
+    g.fillGradientStyle(THEME.skyTop, THEME.skyTop, THEME.skyBottom, THEME.skyBottom, 1).fillRect(0, 0, w, h);
+
+    const d = this.board;
+    this.sub
+      .setText(
+        this.status === 'loading'
+          ? 'Loading…'
+          : this.status === 'offline'
+            ? "Can't reach the server right now. Play on Reddit to see the board."
+            : d && d.players
+              ? `${d.players} ${d.players === 1 ? 'player has' : 'players have'} finished today · stars count −0.5 s each`
+              : 'No one has finished today yet. Be the first on the board!',
+      )
+      .setPosition(16, 52)
+      .setWordWrapWidth(w - 32);
+    this.hideBtn.setText(this.hideArt ? "Show players' drawings" : "Hide players' drawings");
+    this.hideBtn.setX(w - 16 - this.hideBtn.width);
+
+    const top = this.listTop();
+    const bottom = this.listBottom();
+    const meName = d?.me?.username;
+    const all = [...this.rows()];
+    if (d?.me && !all.some((r) => r.username === meName)) all.push(d.me);
+    all.forEach((r, i) => {
+      const y = top + i * ROW_H - this.scroll + (i >= this.rows().length ? 12 : 0);
+      const vis = y + ROW_H > top && y < bottom;
+      const texts = this.rowTexts[i] ?? [];
+      for (const tx of texts) tx.setVisible(vis);
+      if (!vis) return;
+      const mine = r.username === meName;
+      g.fillStyle(mine ? 0x3a3270 : i % 2 ? 0x161b44 : 0x1a2050, 1).fillRoundedRect(12, y + 3, w - 24, ROW_H - 6, 12);
+      if (mine) g.lineStyle(2, 0xffd84a, 0.9).strokeRoundedRect(12, y + 3, w - 24, ROW_H - 6, 12);
+      const look = r.look ?? DEFAULT_LOOK;
+      drawSwinger(g, this.hideArt && !mine ? { ...look, useArt: false } : look, 78, y + ROW_H / 2 + 2, { tilt: 0, facing: 1, holding: false, t }, 1.15);
+      const [rank, name, time, stars] = texts;
+      rank?.setPosition(38, y + ROW_H / 2);
+      name?.setPosition(104, y + ROW_H / 2);
+      time?.setPosition(w - 26, y + ROW_H / 2 - 7);
+      stars?.setPosition(w - 26, y + ROW_H / 2 + 12);
+    });
+    // fade the list under the header and footer
+    g.fillStyle(THEME.skyTop, 1).fillRect(0, 0, w, top - 4);
+    g.fillStyle(THEME.skyBottom, 1).fillRect(0, bottom, w, h - bottom);
+  }
+}
