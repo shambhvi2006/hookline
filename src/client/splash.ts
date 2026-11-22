@@ -1,30 +1,24 @@
-import { navigateTo, context, requestExpandedMode } from '@devvit/web/client';
+import { requestExpandedMode } from '@devvit/web/client';
+import { twistFor } from '../shared/sim/daily';
 
-const docsLink = document.getElementById('docs-link') as HTMLDivElement;
-const playtestLink = document.getElementById('playtest-link') as HTMLDivElement;
-const discordLink = document.getElementById('discord-link') as HTMLDivElement;
-const startButton = document.getElementById('start-button') as HTMLButtonElement;
+const TWIST_TITLES: Record<string, string> = {
+  calm: 'Calm night',
+  windy: 'Wind storm',
+  'low-gravity': 'Low gravity',
+  blackout: 'Blackout',
+  'rush-hour': 'Rush hour',
+  'star-shower': 'Star shower',
+};
 
-startButton.addEventListener('click', (e) => {
+const today = new Date().toISOString().slice(0, 10);
+
+const start = document.getElementById('start-button');
+start?.addEventListener('click', (e) => {
   requestExpandedMode(e, 'game');
 });
 
-docsLink.addEventListener('click', () => {
-  navigateTo('https://developers.reddit.com/docs');
-});
+const twist = document.getElementById('twist');
+if (twist) twist.textContent = `Today's twist: ${TWIST_TITLES[twistFor(today)] ?? 'Calm night'}`;
 
-playtestLink.addEventListener('click', () => {
-  navigateTo('https://www.reddit.com/r/Devvit');
-});
-
-discordLink.addEventListener('click', () => {
-  navigateTo('https://discord.com/invite/R7yu2wh9Qz');
-});
-
-const titleElement = document.getElementById('title') as HTMLHeadingElement;
-
-function init() {
-  titleElement.textContent = `Hey ${context.username ?? 'user'} 👋`;
-}
-
-init();
+const day = document.getElementById('day');
+if (day) day.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
