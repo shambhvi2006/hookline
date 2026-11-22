@@ -1,0 +1,33 @@
+// Neon Night placeholder palette. Phase 4 moves this into src/shared/worlds/.
+export const THEME = {
+  skyTop: 0x070a1f,
+  skyBottom: 0x2a1450,
+  farBuilding: 0x0f1433,
+  farWindow: 0x1f2656,
+  building: 0x1b2150,
+  buildingEdge: 0x3a4a9c,
+  window: 0xffd36e,
+  windowOff: 0x262e66,
+  street: 0x0b0e1c,
+  spike: 0xff4d6d,
+  hazardBody: 0x2a1030,
+  hazardStripe: 0xff4d6d,
+  hook: 0x2fe0b0,
+  hookRing: 0x9ffff0,
+  rope: 0xff5a5f,
+  player: 0xff5a5f,
+  playerTrim: 0xffd84a,
+  visor: 0x0b0e1c,
+  ghostBest: 0x5ab0ff,
+  ghostPar: 0xffd84a,
+  markerHigh: 0xb98cff,
+  markerAuto: 0xffffff,
+  markerFar: 0x2fe0b0,
+  hud: '#eef1fa',
+  hudMuted: '#a3abc4',
+  good: '#2fe0b0',
+  bad: '#ff5a5f',
+  gold: '#ffd84a',
+} as const;
+
+export const FONT = 'system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';

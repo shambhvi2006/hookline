@@ -44,7 +44,10 @@ src/
       *.test.ts      # node:test unit tests (tsconfig: tools/tsconfig.test.json)
     worlds/          # world + character definitions (data only)
   client/            # Phaser game (game.html, expanded) + splash (splash.html, inline feed)
-    scenes/          # Boot, Preloader, MainMenu, Game, GameOver (template; to be replaced)
+    game.ts          # Phaser config (RESIZE scale, 3 pointers) -> Play scene
+    scenes/Play.ts   # the game: sim is the source of truth, Phaser only renders
+    game/theme.ts    # Neon Night palette (moves to shared/worlds in Phase 4)
+    game/storage.ts  # localStorage best run / attempts (try/catch; server takes over in Phase 6)
   server/            # Hono: index.ts, routes/ (api, menu, forms, triggers), core/
 ```
 
@@ -56,6 +59,11 @@ src/
 - On a roof the player keeps running at least `ROOF_RUN_SPEED` (no soft-locks).
 - Server generates `dailyCourse(date, worldId)` once per day (~50 ms) and stores the accepted seed; clients rebuild with `generateCourse(seed, worldId)`.
 - `npm run course -- 2026-11-22` prints an ASCII view of a day's course.
+- Play scene uses three cameras: sky (main, unzoomed: gradient + parallax), world (zoomed, follows), HUD (screen space). Every new game object must be `ignore`d by the cameras it doesn't belong to.
+- Static world (buildings, hazards, gates, street) is baked once per course into 1024-px chunk textures; only hooks, rope, player, ghosts and markers are redrawn per frame.
+- Sim runs at fixed 120 Hz with an accumulator; rendering interpolates between the previous and current tick.
+- Controls: left 28% of the screen = high hook, right 28% = far hook, middle (or Space/↑) = auto. Keys: ←/A high, →/D far. The choice is latched when you press.
+- Local preview without Reddit: `npm run build`, then `python3 -m http.server 5174 --directory dist/client` and open http://localhost:5174/game.html. On localhost the game is exposed as `window.__hookline` for debugging.
 - Input logs store changes only: `{ t: tick, hold, choice }`, applied on tick `t`.
 
 ## Definition of done for any feature
