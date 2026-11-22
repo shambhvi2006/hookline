@@ -10,7 +10,9 @@ import {
   mulberry32,
   newPlayer,
   replayCourse,
+  STAR_BONUS_TICKS,
   sectionAt,
+  sectionIndexAt,
   step,
   trace,
 } from '../../shared/sim';
@@ -20,8 +22,10 @@ import { loadDay, loadLook, loadTotalAttempts, recordRun, saveDay, saveTotalAtte
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
+import { TWIST_INFO, drawDrop, drawMover, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
 
 type Mode = 'ready' | 'run' | 'dead' | 'won';
+type Effect = { kind: 'burst' | 'firework'; x: number; y: number; start: number; color: number };
 type Pt = { x: number; y: number };
 
 const WORLD_ID = 'neon-night';
@@ -53,7 +57,13 @@ const PAR_LOOK: Look = {
   trail: 'ribbon',
 };
 
-const todayUTC = (): string => new Date().toISOString().slice(0, 10);
+/** Today's UTC date; on localhost, `?day=YYYY-MM-DD` previews another day (dev only). */
+const todayUTC = (): string => {
+  const real = new Date().toISOString().slice(0, 10);
+  if (location.hostname !== 'localhost') return real;
+  const q = new URLSearchParams(location.search).get('day');
+  return q && /^\d{4}-\d{2}-\d{2}$/.test(q) ? q : real;
+};
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);
 const fmt = (ticks: number): string => (ticks / 120).toFixed(2);
@@ -115,6 +125,24 @@ export class Play extends Phaser.Scene {
   private hintText!: Phaser.GameObjects.Text;
   private swingerBtn!: Phaser.GameObjects.Text;
   private splitUntil = 0;
+  private starText!: Phaser.GameObjects.Text;
+  private twistText!: Phaser.GameObjects.Text;
+  private twistBlurb!: Phaser.GameObjects.Text;
+  private bannerSmall!: Phaser.GameObjects.Text;
+  private bannerBig!: Phaser.GameObjects.Text;
+  private popText!: Phaser.GameObjects.Text;
+  private mapCaption!: Phaser.GameObjects.Text;
+  private mapNums: Phaser.GameObjects.Text[] = [];
+  private mapStars: Phaser.GameObjects.Text[] = [];
+  private dark: Phaser.GameObjects.Image | null = null;
+  private effects: Effect[] = [];
+  private fired = new Set<number>();
+  private seenPicked = 0;
+  private level = 0;
+  private bannerAt = -9999;
+  private popAt = -9999;
+  private trainAt = -9999;
+  private searchAt = -9999;
 
   constructor() {
     super('Play');
@@ -133,6 +161,7 @@ export class Play extends Phaser.Scene {
     this.keys.clear();
     this.chunks = [];
     this.layers = [];
+    this.dark = null;
 
     // cameras: sky (main, no zoom) -> world (zoomed, follows) -> hud (screen space)
     this.skyCam = this.cameras.main;
@@ -168,6 +197,16 @@ export class Play extends Phaser.Scene {
       .setPadding(18, 13, 18, 13)
       .setBackgroundColor('#2a2f6a')
       .setInteractive({ useHandCursor: true });
+    this.starText = text(18, THEME.gold, '800');
+    this.twistText = text(13, '#0b0e1c', '800').setOrigin(0.5, 0).setPadding(12, 6, 12, 6);
+    this.twistBlurb = text(13, THEME.hudMuted, '600').setOrigin(0.5, 0).setAlign('center');
+    this.bannerSmall = text(15, THEME.gold, '800').setOrigin(0.5);
+    this.bannerBig = text(34, THEME.hud, '800').setOrigin(0.5);
+    this.popText = text(18, THEME.gold, '800').setOrigin(0.5);
+    this.mapCaption = text(14, THEME.hud, '700').setOrigin(0.5, 0);
+    this.mapNums = this.course.sections.map(() => text(14, THEME.hud, '800').setOrigin(0.5));
+    this.mapStars = this.course.sections.map(() => text(11, THEME.gold, '700').setOrigin(0.5, 0));
+    this.dark = this.makeDarkness();
     this.swingerBtn.on('pointerup', () => {
       if (this.mode === 'ready') this.scene.start('Creator');
     });
@@ -187,7 +226,22 @@ export class Play extends Phaser.Scene {
       this.zoneRight,
       this.hintText,
       this.swingerBtn,
+      this.starText,
+      this.twistText,
+      this.twistBlurb,
+      this.bannerSmall,
+      this.bannerBig,
+      this.popText,
+      this.mapCaption,
+      ...this.mapNums,
+      ...this.mapStars,
+      ...(this.dark ? [this.dark] : []),
     ];
+    // HUD stacking: foreground < darkness < HUD graphics < text
+    this.fore.setDepth(1);
+    this.dark?.setDepth(2);
+    this.hud.setDepth(3);
+    for (const o of hudObjs) if (o instanceof Phaser.GameObjects.Text) o.setDepth(4);
     this.skyCam.ignore([...worldObjs, ...hudObjs]);
     this.worldCam.ignore([...skyObjs, ...hudObjs]);
     this.hudCam.ignore([...skyObjs, ...worldObjs]);
@@ -279,6 +333,14 @@ export class Play extends Phaser.Scene {
     this.tilt = 0;
     this.shownSplits.clear();
     this.splitUntil = 0;
+    this.effects = [];
+    this.fired.clear();
+    this.seenPicked = 0;
+    this.level = 0;
+    this.bannerAt = -9999;
+    this.popAt = -9999;
+    this.trainAt = -9999;
+    this.searchAt = -9999;
   }
 
   private endRun(): void {
@@ -288,10 +350,14 @@ export class Play extends Phaser.Scene {
     this.totalAttempts++;
     saveTotalAttempts(this.totalAttempts);
     recordRun(this.day, p.finished);
+    for (const i of p.picked)
+      if (this.course.pickups[i]?.kind === 'star' && !this.record.starsFound.includes(i)) this.record.starsFound.push(i);
     if (p.finished) {
       this.mode = 'won';
-      const isBest = this.record.bestTicks === null || p.tick < this.record.bestTicks;
+      const score = p.tick - p.stars * STAR_BONUS_TICKS;
+      const isBest = this.record.bestScore === null || score < this.record.bestScore;
       if (isBest) {
+        this.record.bestScore = score;
         this.record.bestTicks = p.tick;
         this.record.bestLog = [...this.recorder.log];
         this.record.bestSplits = [...p.splitTicks];
@@ -330,6 +396,7 @@ export class Play extends Phaser.Scene {
         }
       }
     }
+    if (this.mode === 'run') this.runEvents();
     const alpha = this.mode === 'run' ? this.acc / DT : 1;
     const pos = { x: lerp(this.prev.x, this.p.x, alpha), y: lerp(this.prev.y, this.p.y, alpha) };
     if (this.mode === 'run') {
@@ -411,13 +478,19 @@ export class Play extends Phaser.Scene {
     this.timerText.setPosition(pad, pad + 14);
     this.attemptText.setPosition(pad, pad + 52);
     this.sectionText.setPosition(w - pad, pad + 22);
-    this.msg.setPosition(w / 2, h * 0.58);
-    this.msg2.setPosition(w / 2, h * 0.58 + 46);
+    this.msg.setPosition(w / 2, h * 0.48);
+    this.msg2.setPosition(w / 2, h * 0.48 + 46);
     this.splitText.setPosition(w / 2, h * 0.2);
     this.zoneLeft.setPosition(pad, h - pad);
     this.zoneRight.setPosition(w - pad, h - pad);
-    this.swingerBtn.setPosition(w / 2, h * 0.58 + 120);
+    this.swingerBtn.setPosition(w / 2, h * 0.48 + 108);
     this.msg2.setWordWrapWidth(w - pad * 4);
+    this.starText.setPosition(pad, pad + 70);
+    this.twistText.setPosition(w / 2, h * 0.14);
+    this.twistBlurb.setPosition(w / 2, h * 0.14 + 32).setWordWrapWidth(w - pad * 4);
+    this.bannerSmall.setPosition(w / 2, h * 0.3);
+    this.bannerBig.setPosition(w / 2, h * 0.3 + 32);
+    this.bannerBig.setFontSize(Math.min(w, h) < 420 ? 28 : 36);
     const big = Math.min(w, h) < 420 ? 26 : 32;
     this.msg.setFontSize(big);
   }
@@ -657,6 +730,18 @@ export class Play extends Phaser.Scene {
       }
     }
 
+    // daily extras: wind, falling billboards, moving hazards, pickups, effects
+    for (const wz of c.winds) if (wz.x < view.right + 40 && wz.x + wz.w > view.x - 40) drawWind(g, wz, now, view.y - 40, view.bottom + 40);
+    c.drops.forEach((d, i) => {
+      if (d.x < view.right + 80 && d.x + d.w > view.x - 80) drawDrop(g, d, p.dropTicks[i] ?? -1, tick, now);
+    });
+    for (const m of c.movers) if (Math.abs(m.x - (view.x + view.width / 2)) < view.width / 2 + m.amp + m.len + 80) drawMover(g, m, tick, now);
+    c.pickups.forEach((k, i) => {
+      if (k.x < view.x - 40 || k.x > view.right + 40 || p.picked.includes(i)) return;
+      drawPickup(g, k, now, this.record.starsFound.includes(i));
+    });
+    this.drawEffects(g);
+
     // ghosts (par in gold, your best in your own look)
     const ghostTick = this.mode === 'ready' ? 0 : tick;
     const pose = (facing: number) => ({ tilt: 0, facing, holding: false, t: now });
@@ -751,6 +836,18 @@ export class Play extends Phaser.Scene {
     const h = this.scale.height;
     const view = this.worldCam.worldView;
     g.clear();
+    // searchlights sweeping the sky (surprise)
+    const st = (this.time.now - this.searchAt) / 3500;
+    if (st >= 0 && st < 1) {
+      const fade = Math.sin(st * Math.PI);
+      for (let k = 0; k < 2; k++) {
+        const ang = -Math.PI / 2 + Math.sin(st * 6 + k * 2) * 0.5;
+        const bx = w * (0.3 + k * 0.4);
+        const ex = bx + Math.cos(ang) * h * 1.2;
+        const ey = h + Math.sin(ang) * h * 1.2;
+        g.fillStyle(0xfff1c9, 0.08 * fade).fillTriangle(bx, h, ex - 60, ey, ex + 60, ey);
+      }
+    }
     g.fillGradientStyle(THEME.haze, THEME.haze, THEME.haze, THEME.haze, 0, 0, 0.35, 0.35);
     g.fillRect(0, h * 0.72, w, h * 0.28);
 
@@ -775,6 +872,22 @@ export class Play extends Phaser.Scene {
         g.strokePath();
       }
     }
+    // elevated train racing past in the foreground (surprise)
+    const tt = (this.time.now - this.trainAt) / 2600;
+    if (tt >= 0 && tt < 1) {
+      const carW = 150;
+      const cars = 5;
+      const ty = h * 0.9;
+      const x = w + 40 - tt * (w + cars * (carW + 8) + 80);
+      g.fillStyle(0x05060f, 0.95).fillRect(0, ty + 30, w, 8);
+      for (let k = 0; k < cars; k++) {
+        const cx = x + k * (carW + 8);
+        if (cx > w || cx + carW < 0) continue;
+        g.fillStyle(0x10132e, 1).fillRoundedRect(cx, ty - 6, carW, 36, 6);
+        g.fillStyle(0xff5a5f, 1).fillRect(cx, ty + 18, carW, 3);
+        for (let wx = cx + 10; wx < cx + carW - 14; wx += 18) g.fillStyle(0xffd36e, 0.85).fillRect(wx, ty + 2, 11, 10);
+      }
+    }
   }
 
   private drawHud(pos: Pt): void {
@@ -793,10 +906,13 @@ export class Play extends Phaser.Scene {
     this.timerText.setText(fmt(this.mode === 'ready' ? 0 : p.tick));
     this.attemptText.setText(
       `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
-        (this.record.bestTicks !== null ? `  ·  best ${fmt(this.record.bestTicks)}` : '') +
+        (this.record.bestScore !== null ? `  ·  best ${fmt(this.record.bestScore)}` : '') +
         `  ·  par ${fmt(this.daily.parTicks)}`,
     );
-    this.sectionText.setText(sectionAt(c, Math.max(0, pos.x)));
+    const lvl = sectionIndexAt(c, Math.max(0, pos.x));
+    this.sectionText.setText(`Level ${lvl + 1} · ${sectionAt(c, Math.max(0, pos.x))}${c.twist !== 'calm' ? `\n${TWIST_INFO[c.twist].title}` : ''}`);
+    this.sectionText.setAlign('right');
+    this.starText.setText(this.mode === 'ready' ? '' : `★ ${p.stars}`).setVisible(this.mode !== 'ready' && p.stars > 0);
 
     // progress bar
     const pad = Math.max(14, Math.min(24, w * 0.04));
@@ -835,6 +951,17 @@ export class Play extends Phaser.Scene {
     }
 
     this.splitText.setVisible(this.time.now < this.splitUntil);
+    this.drawDarkness(pos);
+    this.drawBanner();
+    this.drawLevelMap();
+    const tw = TWIST_INFO[c.twist];
+    this.twistText
+      .setText(`TODAY'S TWIST · ${tw.title.toUpperCase()}`)
+      .setBackgroundColor(`#${tw.color.toString(16).padStart(6, '0')}`)
+      .setVisible(this.mode === 'ready');
+    this.twistBlurb.setText(tw.blurb).setVisible(this.mode === 'ready');
+    const popT = (this.time.now - this.popAt) / 700;
+    this.popText.setVisible(popT < 1).setAlpha(1 - popT).setY(h * 0.22 - popT * 30);
     this.swingerBtn.setVisible(this.mode === 'ready');
 
     // messages
@@ -847,18 +974,195 @@ export class Play extends Phaser.Scene {
     } else if (this.mode === 'dead') {
       const pct = Math.round((p.maxX / c.end) * 100);
       const bestPct = Math.round((this.record.bestMaxX / c.end) * 100);
-      this.msg.setText(`${pct}% · ${sectionAt(c, p.x)}`).setVisible(true);
-      this.msg2.setText(`best ${Math.min(100, bestPct)}%  ·  tap to go again`).setVisible(true);
+      this.msg.setText(`Level ${sectionIndexAt(c, p.x) + 1} · ${pct}%`).setVisible(true);
+      const cause = { fell: 'fell into the street', spiked: 'hit spikes', wall: 'hit a wall', hit: `hit a moving hazard`, crushed: 'flattened by a billboard', timeout: 'ran out of time' }[p.dead ?? 'fell'];
+      this.msg2.setText(`${cause} in ${sectionAt(c, p.x)}\nbest ${Math.min(100, bestPct)}%  ·  tap to go again`).setVisible(true);
     } else if (this.mode === 'won') {
-      const d = p.tick - this.daily.parTicks;
-      this.msg.setText(`${fmt(p.tick)}s`).setVisible(true);
+      const score = p.tick - p.stars * STAR_BONUS_TICKS;
+      const d = score - this.daily.parTicks;
+      this.msg.setText(`${fmt(score)}s`).setVisible(true);
       this.msg2
-        .setText(`${p.tick === this.record.bestTicks ? 'new best!  ·  ' : ''}${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))} vs par\ntap to go again`)
+        .setText(
+          `${fmt(p.tick)}s${p.stars ? `  −  ${p.stars}★` : ''}  ·  ${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))} vs par` +
+            `${score === this.record.bestScore ? '\nnew best!' : ''}\nall 6 levels cleared · tap to go again`,
+        )
         .setVisible(true);
     } else {
       this.msg.setVisible(false);
       this.msg2.setVisible(false);
       if (this.totalAttempts < HINT_ATTEMPTS) this.drawHints(pos);
+    }
+  }
+
+  // ---------------------------------------------------------------- events, levels, effects
+
+  /** Per-tick bookkeeping after stepping: pickups, level changes, visual surprises. */
+  private runEvents(): void {
+    const p = this.p;
+    const c = this.course;
+    const now = this.time.now;
+    while (this.seenPicked < p.picked.length) {
+      const k = c.pickups[p.picked[this.seenPicked++]!];
+      if (!k) continue;
+      this.effects.push({ kind: 'burst', x: k.x, y: k.y, start: now, color: k.kind === 'star' ? 0xffd84a : 0x2fe0b0 });
+      this.popText.setText(k.kind === 'star' ? `★ −0.5s` : 'BOOST!').setColor(k.kind === 'star' ? THEME.gold : THEME.good);
+      this.popAt = now;
+    }
+    const lvl = sectionIndexAt(c, Math.max(0, p.x));
+    if (lvl > this.level) {
+      this.level = lvl;
+      this.bannerAt = now;
+    }
+    c.events.forEach((e, i) => {
+      if (this.fired.has(i) || p.x < e.x) return;
+      this.fired.add(i);
+      if (e.kind === 'fireworks') {
+        for (let k = 0; k < 4; k++)
+          this.effects.push({
+            kind: 'firework',
+            x: p.x + 160 + k * 90,
+            y: -40 - (k % 2) * 90,
+            start: now + k * 260,
+            color: [0xff6ec7, 0xffd84a, 0x2fe0b0, 0x7c4dff][k]!,
+          });
+      } else if (e.kind === 'train') this.trainAt = now;
+      else this.searchAt = now;
+    });
+    this.effects = this.effects.filter((f) => now - f.start < 1600);
+  }
+
+  private drawEffects(g: Phaser.GameObjects.Graphics): void {
+    const now = this.time.now;
+    for (const f of this.effects) {
+      const t = (now - f.start) / (f.kind === 'burst' ? 450 : 1400);
+      if (t < 0 || t > 1) continue;
+      const n = f.kind === 'burst' ? 10 : 22;
+      const rad = (f.kind === 'burst' ? 34 : 90) * Math.sqrt(t);
+      for (let k = 0; k < n; k++) {
+        const a = (k / n) * Math.PI * 2;
+        const drop = f.kind === 'firework' ? t * t * 40 : 0;
+        g.fillStyle(k % 3 ? f.color : 0xffffff, 1 - t).fillCircle(f.x + Math.cos(a) * rad, f.y + Math.sin(a) * rad + drop, f.kind === 'burst' ? 2.5 : 2);
+      }
+      if (f.kind === 'burst') {
+        g.fillStyle(f.color, 0.8 * (1 - t));
+        drawStarShape(g, f.x, f.y - t * 20, 6 * (1 - t), t * 3);
+      }
+    }
+  }
+
+  /** Big "LEVEL 3 / FIRST SPIKES" banner when entering a level. */
+  private drawBanner(): void {
+    const t = (this.time.now - this.bannerAt) / 1400;
+    const on = this.mode === 'run' && t >= 0 && t < 1;
+    this.bannerSmall.setVisible(on);
+    this.bannerBig.setVisible(on);
+    if (!on) return;
+    const s = this.course.sections[this.level];
+    const a = t < 0.15 ? t / 0.15 : t > 0.75 ? (1 - t) / 0.25 : 1;
+    const slide = (1 - Math.min(1, t / 0.15)) * 40;
+    this.bannerSmall.setText(`LEVEL ${this.level + 1} OF ${this.course.sections.length}`).setAlpha(a).setX(this.scale.width / 2 + slide);
+    this.bannerBig.setText((s?.name ?? '').toUpperCase()).setAlpha(a).setX(this.scale.width / 2 - slide);
+  }
+
+  /** Level map: six levels as nodes on a path, with cleared state and stars found. */
+  private drawLevelMap(): void {
+    const show = this.mode !== 'run';
+    this.mapCaption.setVisible(show);
+    for (const t of [...this.mapNums, ...this.mapStars]) t.setVisible(show);
+    if (!show) return;
+    const g = this.hud;
+    const c = this.course;
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const n = c.sections.length;
+    const mw = Math.min(w - 84, 460);
+    const x0 = (w - mw) / 2;
+    const y = Math.max(h * 0.48 + 190, h - 120);
+    const bestX = this.record.bestMaxX;
+    const finished = this.record.bestScore !== null;
+    const levelEnd = (i: number): number => (c.sections[i + 1]?.from ?? 1) * c.end;
+    const cleared = (i: number): boolean => finished || bestX >= levelEnd(i);
+    let current = c.sections.findIndex((_, i) => !cleared(i));
+    if (current < 0) current = n;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 220);
+
+    const pos = (i: number): { x: number; y: number } => ({ x: x0 + (mw * i) / (n - 1), y: y + (i % 2 ? 10 : -10) });
+    g.fillStyle(THEME.skyTop, 0.55).fillRoundedRect(x0 - 22, y - 44, mw + 44, 108, 18);
+    for (let i = 0; i < n - 1; i++) {
+      const a = pos(i);
+      const b = pos(i + 1);
+      g.lineStyle(4, cleared(i) ? 0x2fe0b0 : 0xffffff, cleared(i) ? 0.9 : 0.15).lineBetween(a.x, a.y, b.x, b.y);
+    }
+    c.sections.forEach((s, i) => {
+      const q = pos(i);
+      const done = cleared(i);
+      const isCur = i === current;
+      if (isCur) g.fillStyle(0xffd84a, 0.18 + pulse * 0.2).fillCircle(q.x, q.y, 24);
+      g.fillStyle(done ? 0x2fe0b0 : isCur ? 0xffd84a : 0x262c5e, 1).fillCircle(q.x, q.y, 16);
+      if (!done && !isCur) g.lineStyle(2, 0xffffff, 0.2).strokeCircle(q.x, q.y, 16);
+      this.mapNums[i]?.setText(`${i + 1}`).setPosition(q.x, q.y).setColor(done || isCur ? '#0b0e1c' : THEME.hudMuted);
+      const from = s.from * c.end;
+      const to = levelEnd(i);
+      const stars = c.pickups.map((k, idx) => ({ k, idx })).filter(({ k }) => k.kind === 'star' && k.x >= from && k.x < to);
+      const found = stars.filter(({ idx }) => this.record.starsFound.includes(idx)).length;
+      this.mapStars[i]?.setText(stars.length ? `★ ${found}/${stars.length}` : '').setPosition(q.x, q.y + 20);
+    });
+    const totalStars = c.pickups.filter((k) => k.kind === 'star').length;
+    const next = c.sections[current];
+    this.mapCaption
+      .setText(
+        (next ? `Next: Level ${current + 1} · ${next.name}` : 'All levels cleared! Chase the par time.') +
+          `   ·   ★ ${this.record.starsFound.length}/${totalStars} found today`,
+      )
+      .setPosition(w / 2, y + 50)
+      .setWordWrapWidth(w - 40);
+  }
+
+  /** Blackout twist: darkness everywhere except a pool of light around the player. */
+  private makeDarkness(): Phaser.GameObjects.Image | null {
+    if (this.course.twist !== 'blackout') return null;
+    const key = 'blackout-light';
+    if (!this.textures.exists(key)) {
+      const size = 512;
+      const tex = this.textures.createCanvas(key, size, size);
+      const ctx = tex?.getContext();
+      if (!tex || !ctx) return null;
+      const grad = ctx.createRadialGradient(size / 2, size / 2, 30, size / 2, size / 2, size / 2);
+      grad.addColorStop(0, 'rgba(3,4,12,0)');
+      grad.addColorStop(0.55, 'rgba(3,4,12,0.55)');
+      grad.addColorStop(1, 'rgba(3,4,12,0.88)');
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, size, size);
+      tex.refresh();
+    }
+    return this.add.image(0, 0, key);
+  }
+
+  private drawDarkness(pos: Pt): void {
+    if (!this.dark) return;
+    const view = this.worldCam.worldView;
+    const sx = (pos.x - view.x) * this.zoom;
+    const sy = (pos.y - view.y) * this.zoom;
+    const scale = (Math.max(this.scale.width, this.scale.height) * 0.9) / 512;
+    this.dark.setPosition(sx, sy).setScale(scale);
+    const half = 256 * scale;
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const g = this.fore;
+    g.fillStyle(0x03040c, 0.88);
+    g.fillRect(0, 0, w, Math.max(0, sy - half));
+    g.fillRect(0, sy + half, w, Math.max(0, h - sy - half));
+    g.fillRect(0, sy - half, Math.max(0, sx - half), half * 2);
+    g.fillRect(sx + half, sy - half, Math.max(0, w - sx - half), half * 2);
+    // hooks keep a faint glow through the dark (drawn on the HUD layer, above the darkness)
+    const c = this.course;
+    const hg = this.hud;
+    for (const hk of c.hooks) {
+      const hx = (hookX(hk, this.p.tick) - view.x) * this.zoom;
+      const hy = (hk.y - view.y) * this.zoom;
+      if (hx < -20 || hx > w + 20) continue;
+      hg.fillStyle(THEME.hook, 0.25).fillCircle(hx, hy, 10 * this.zoom);
+      hg.fillStyle(THEME.hook, 0.9).fillCircle(hx, hy, 3.5 * this.zoom);
     }
   }
 

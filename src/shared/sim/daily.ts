@@ -1,9 +1,9 @@
-import { generateCourse } from './generator.ts';
+import { TWISTS, generateCourse } from './generator.ts';
 import { hashString, mulberry32 } from './math.ts';
 import { replayCourse } from './replay.ts';
 import { wantsGrab, wantsRelease } from './solver.ts';
 import { newPlayer, step } from './step.ts';
-import type { Choice, Course, InputLog, RunResult } from './types.ts';
+import type { Choice, Course, InputLog, RunResult, Twist } from './types.ts';
 
 /**
  * A "noisy bot" plays like a human of random skill: the solver's policy with a personal
@@ -43,6 +43,8 @@ export const runNoisyBot = (course: Course, botSeed: number): RunResult => {
     deathCause: p.dead,
     deathSection: null,
     splitTicks: p.splitTicks,
+    stars: p.stars,
+    scoreTicks: null,
   };
 };
 
@@ -76,8 +78,11 @@ export type DailyCourse = {
   attempt: number;
 };
 
-const tryKey = (key: string, worldId: string): Omit<DailyCourse, 'attempt'> | null => {
-  const gen = generateCourse(hashString(key), worldId);
+/** The rule of the day, from the date alone (same for every world and attempt). */
+export const twistFor = (date: string): Twist => TWISTS[hashString(`twist:${date}`) % TWISTS.length]!;
+
+const tryKey = (key: string, worldId: string, twist: Twist): Omit<DailyCourse, 'attempt'> | null => {
+  const gen = generateCourse(hashString(key), worldId, twist);
   if (!gen) return null;
   const check = replayCourse(gen.course, gen.parLog);
   if (!check.finished || check.ticks !== gen.parTicks) return null;
@@ -86,10 +91,11 @@ const tryKey = (key: string, worldId: string): Omit<DailyCourse, 'attempt'> | nu
 
 /** dailyCourse('2026-11-22', 'neon-night'): same inputs → same course, everywhere. */
 export const dailyCourse = (date: string, worldId: string): DailyCourse => {
+  const twist = twistFor(date);
   let closest: DailyCourse | null = null;
   let closestDist = Infinity;
   for (let k = 0; k < MAX_TRIES; k++) {
-    const c = tryKey(`${date}|${worldId}#${k}`, worldId);
+    const c = tryKey(`${date}|${worldId}#${k}`, worldId, twist);
     if (!c) continue;
     const rate = c.noisy.finishRate;
     if (rate >= MIN_FINISH_RATE && rate <= MAX_FINISH_RATE) return { ...c, attempt: k };
@@ -100,7 +106,7 @@ export const dailyCourse = (date: string, worldId: string): DailyCourse => {
     }
   }
   if (closest) return closest;
-  const fb = tryKey(FALLBACK_SEED_KEY, worldId);
+  const fb = tryKey(FALLBACK_SEED_KEY, worldId, 'calm');
   if (!fb) throw new Error('fallback course failed to generate');
   return { ...fb, attempt: -1 };
 };

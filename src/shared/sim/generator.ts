@@ -1,9 +1,13 @@
 import { COURSE_END, PLAYER_RADIUS, VIEW_H } from './constants.ts';
 import { SECTIONS } from './course.ts';
 import { mulberry32 } from './math.ts';
-import { trace } from './replay.ts';
 import { solve } from './solver.ts';
-import type { Course, Hook, InputLog, Rect } from './types.ts';
+import { EMPTY_EXTRAS } from './course.ts';
+import { clamp, dist } from './math.ts';
+import { moverDistance } from './movers.ts';
+import { replayCourse, trace } from './replay.ts';
+import { BOOST_RADIUS, STAR_RADIUS } from './step.ts';
+import type { Course, Drop, Hook, InputLog, Mover, MoverKind, Pickup, Rect, Twist, VisualEvent, Wind } from './types.ts';
 
 /**
  * Skyline generator (SPEC §4–5).
@@ -15,7 +19,7 @@ import type { Course, Hook, InputLog, Rect } from './types.ts';
  */
 
 /** Clearance (px) between the par line and any building/hazard, per section. */
-const CLEARANCE = [150, 110, 90, 80, 62, 52] as const;
+const CLEARANCE = [150, 115, 96, 88, 72, 62] as const;
 const sectionIndex = (f: number): number => {
   let i = 0;
   for (let k = 0; k < SECTIONS.length; k++) if (f >= SECTIONS[k]!.from) i = k;
@@ -78,7 +82,30 @@ const layoutHooks = (seed: number): Hook[] => {
 
 export type GeneratedCourse = { course: Course; parLog: InputLog; parTicks: number };
 
-export const generateCourse = (seed: number, worldId: string): GeneratedCourse | null => {
+export const TWISTS: readonly Twist[] = ['calm', 'windy', 'low-gravity', 'blackout', 'rush-hour', 'star-shower'];
+
+/** Wind zones are physics, so they are placed before the par line is solved. */
+const layoutWinds = (seed: number, twist: Twist): Wind[] => {
+  const R = mulberry32((seed ^ 0x77bd) >>> 0);
+  const winds: Wind[] = [];
+  const add = (from: number, to: number, kinds: readonly ('tail' | 'head' | 'up' | 'down')[]): void => {
+    const w = 260 + R() * 160;
+    const x = COURSE_END * (from + R() * (to - from)) - w / 2;
+    const kind = kinds[Math.floor(R() * kinds.length)]!;
+    const force = { tail: [380, 0], head: [-300, 0], up: [0, -900], down: [0, 520] }[kind];
+    winds.push({ x, y: -600, w, h: VIEW_H + 600, ax: force[0]!, ay: force[1]! });
+  };
+  add(0.47, 0.62, ['tail', 'up']); // Moving Parts always has a gust
+  if (twist === 'windy') {
+    add(0.17, 0.28, ['tail', 'up']);
+    add(0.32, 0.43, ['head', 'up', 'tail']);
+    add(0.67, 0.8, ['head', 'down', 'up', 'tail']);
+    add(0.86, 0.96, ['head', 'down', 'tail']);
+  }
+  return winds;
+};
+
+export const generateCourse = (seed: number, worldId: string, twist: Twist = 'calm'): GeneratedCourse | null => {
   const base: Course = {
     seed,
     worldId,
@@ -88,11 +115,16 @@ export const generateCourse = (seed: number, worldId: string): GeneratedCourse |
     spikes: [],
     splits: [COURSE_END * 0.25, COURSE_END * 0.5, COURSE_END * 0.75],
     sections: SECTIONS,
+    ...EMPTY_EXTRAS,
+    twist,
+    gravity: twist === 'low-gravity' ? 0.75 : 1,
+    winds: layoutWinds(seed, twist),
   };
   const par = solve(base);
   if (!par.solved) return null;
 
-  const env = buildEnvelope(trace(base, par.log), base.end);
+  const path = trace(base, par.log);
+  const env = buildEnvelope(path, base.end);
   const R = mulberry32((seed ^ 0x9e3779b9) >>> 0);
   const r = PLAYER_RADIUS;
   const buildings: Rect[] = [];
@@ -140,6 +172,173 @@ export const generateCourse = (seed: number, worldId: string): GeneratedCourse |
     if (!blocksHook) spikes.push(rect);
   }
 
-  const course: Course = { ...base, buildings, spikes };
-  return { course, parLog: par.log, parTicks: par.result.ticks };
+  const solid: Course = { ...base, buildings, spikes };
+  const extras = placeExtras(solid, path, R);
+  let course: Course = { ...solid, ...extras };
+
+  // Final check: the par run must survive everything. Remove whatever it hits (rare).
+  for (let i = 0; i < 12; i++) {
+    const res = replayCourse(course, par.log);
+    if (res.finished && res.ticks === par.result.ticks) return { course, parLog: par.log, parTicks: par.result.ticks };
+    const dx = res.deathX ?? 0;
+    if (res.deathCause === 'hit' && course.movers.length) {
+      const near = nearestIndex(course.movers.map((m) => m.x), dx);
+      course = { ...course, movers: course.movers.filter((_, k) => k !== near) };
+    } else if (res.deathCause === 'crushed' && course.drops.length) {
+      const near = nearestIndex(course.drops.map((d) => d.x), dx);
+      course = { ...course, drops: course.drops.filter((_, k) => k !== near) };
+    } else {
+      return null;
+    }
+  }
+  return null;
+};
+
+const nearestIndex = (xs: number[], x: number): number => {
+  let best = 0;
+  xs.forEach((v, i) => {
+    if (Math.abs(v - x) < Math.abs(xs[best]! - x)) best = i;
+  });
+  return best;
+};
+
+type Pt = { x: number; y: number };
+
+/** Smallest distance from the par line to a point (sampled every 2 ticks). */
+const parDistance = (path: readonly Pt[], x: number, y: number): number => {
+  let m = Infinity;
+  for (let i = 0; i < path.length; i += 2) {
+    const p = path[i]!;
+    if (Math.abs(p.x - x) > 400) continue;
+    m = Math.min(m, dist(p.x - x, p.y - y));
+  }
+  return m;
+};
+
+const rectDistance = (rects: readonly Rect[], x: number, y: number): number => {
+  let m = Infinity;
+  for (const b of rects) m = Math.min(m, dist(x - clamp(x, b.x, b.x + b.w), y - clamp(y, b.y, b.y + b.h)));
+  return m;
+};
+
+/** First path index at or after x. */
+const indexAtX = (path: readonly Pt[], x: number): number => {
+  for (let i = 0; i < path.length; i++) if (path[i]!.x >= x) return i;
+  return path.length - 1;
+};
+
+const placeExtras = (
+  c: Course,
+  path: readonly Pt[],
+  R: () => number,
+): Pick<Course, 'movers' | 'pickups' | 'drops' | 'events'> => {
+  const r = PLAYER_RADIUS;
+  const solids = [...c.buildings, ...c.spikes];
+  const rush = c.twist === 'rush-hour';
+
+  // --- moving hazards, timed so the par run slips past them ---
+  const movers: Mover[] = [];
+  const startF = rush ? 0.3 : 0.45;
+  const spacing = rush ? 300 : 520;
+  for (let x = c.end * startF + R() * 120; x < c.end * 0.95; x += spacing + R() * 200) {
+    const sec = sectionIndex(x / c.end);
+    const i = indexAtX(path, x);
+    const p = path[i]!;
+    const kinds: readonly MoverKind[] = sec <= 3 ? ['drone', 'birds'] : ['ball', 'fan', 'drone', 'birds'];
+    const need = r + clearanceAt(x) * 1.05;
+    let placed = false;
+    for (let attempt = 0; attempt < 3 && !placed; attempt++) {
+      const kind = kinds[Math.floor(R() * kinds.length)]!;
+      const side = R() < 0.5 ? -1 : 1;
+      const off = side * (25 + R() * 55); // near the par line, not on it
+      const freq = 1.2 + R() * 1.4;
+      const base: Omit<Mover, 'phase'> =
+        kind === 'ball'
+          ? { kind, x: p.x, y: -260, amp: 0.55 + R() * 0.3, freq: 1.6 + R() * 0.6, len: p.y + 260 + off }
+          : kind === 'drone'
+            ? { kind, x: p.x + off * 0.5, y: p.y + off, amp: 50 + R() * 50, freq, len: 0 }
+            : kind === 'birds'
+              ? { kind, x: p.x, y: p.y + off, amp: 80 + R() * 60, freq: 0.9 + R() * 0.6, len: 0 }
+              : { kind, x: p.x, y: p.y + off, amp: 0, freq: 2 + R() * 1.5, len: 30 + R() * 10 };
+      const centreY = kind === 'ball' ? base.y + base.len : base.y;
+      if (centreY < -40 || centreY > VIEW_H - 30) continue;
+      if (rectDistance(solids, base.x, centreY) < 34) continue;
+      const phase0 = R() * 6.283;
+      for (let k = 0; k < 16 && !placed; k++) {
+        const m: Mover = { ...base, phase: phase0 + k * 0.3927 };
+        let ok = true;
+        for (let t = Math.max(0, i - 240); t < Math.min(path.length, i + 240) && ok; t++) {
+          const q = path[t]!;
+          if (moverDistance(m, t, q.x, q.y) < need) ok = false;
+        }
+        if (ok) {
+          movers.push(m);
+          placed = true;
+        }
+      }
+    }
+  }
+
+  // --- pickups: stars just off the par line (a choice, not a freebie); boost rings ---
+  const pickups: Pickup[] = [];
+  const free = (x: number, y: number, rad: number): boolean =>
+    y > -60 &&
+    y < VIEW_H - 40 &&
+    rectDistance(solids, x, y) > rad + r + 6 &&
+    pickups.every((k) => dist(k.x - x, k.y - y) > 60) &&
+    movers.every((m) => dist(m.x - x, m.y - y) > 70);
+  const starCount = c.twist === 'star-shower' ? 18 : 9;
+  for (let n = 0, tries = 0; n < starCount && tries < starCount * 12; tries++) {
+    const i = Math.floor(path.length * (0.06 + R() * 0.9));
+    const a = path[i]!;
+    const b = path[Math.min(path.length - 1, i + 3)]!;
+    const len = dist(b.x - a.x, b.y - a.y) || 1;
+    const nx = -(b.y - a.y) / len;
+    const ny = (b.x - a.x) / len;
+    const off = (R() < 0.5 ? -1 : 1) * (r + STAR_RADIUS + 18 + R() * 46);
+    const x = a.x + nx * off;
+    const y = a.y + ny * off;
+    if (!free(x, y, STAR_RADIUS)) continue;
+    if (parDistance(path, x, y) < STAR_RADIUS + r + 3) continue;
+    pickups.push({ x, y, kind: 'star', dx: 0, dy: 0 });
+    n++;
+  }
+  for (let n = 0, tries = 0; n < 3 && tries < 40; tries++) {
+    const i = Math.floor(path.length * (0.12 + R() * 0.65));
+    const a = path[i]!;
+    const b = path[Math.min(path.length - 1, i + 6)]!;
+    const len = dist(b.x - a.x, b.y - a.y) || 1;
+    const x = a.x;
+    const y = a.y - (60 + R() * 40);
+    if (!free(x, y, BOOST_RADIUS)) continue;
+    if (parDistance(path, x, y) < BOOST_RADIUS + r + 3) continue;
+    // push along the par direction, never downward
+    const dx = (b.x - a.x) / len;
+    const dy = Math.min(0, (b.y - a.y) / len);
+    const dl = dist(dx, dy) || 1;
+    pickups.push({ x, y, kind: 'boost', dx: dx / dl, dy: dy / dl });
+    n++;
+  }
+
+  // --- falling billboards in The Gauntlet (they drop in front of you) ---
+  const drops: Drop[] = [];
+  const dropCount = rush ? 2 : 1;
+  for (let n = 0, tries = 0; n < dropCount && tries < 20; tries++) {
+    const x = c.end * (0.66 + R() * 0.26);
+    const i = indexAtX(path, x);
+    const top = spanMin(buildEnvelope(path.slice(Math.max(0, i - 200), i + 200), c.end).top, x - 20, x + 60, 0);
+    const d: Drop = { x, y: Math.min(top - 150, 60) - 80, w: 30 + R() * 14, h: 64, trigger: x - 45 - R() * 55 }; // fast players slip under it, slow ones don't
+    if (drops.some((o) => Math.abs(o.x - d.x) < 400)) continue;
+    drops.push(d);
+    n++;
+  }
+
+  // --- visual surprises ---
+  const events: VisualEvent[] = [
+    { kind: 'train', x: c.end * (0.18 + R() * 0.2) },
+    { kind: 'searchlight', x: c.end * (0.4 + R() * 0.2) },
+    { kind: 'fireworks', x: c.end * (0.62 + R() * 0.15) },
+    { kind: 'fireworks', x: c.end * 0.985 },
+  ];
+  return { movers, pickups, drops, events };
 };

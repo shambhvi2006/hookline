@@ -1,10 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { VIEW_H } from './constants.ts';
-import { dailyCourse, FALLBACK_SEED_KEY, MAX_FINISH_RATE, MIN_FINISH_RATE } from './daily.ts';
+import { dailyCourse, FALLBACK_SEED_KEY, MAX_FINISH_RATE, MIN_FINISH_RATE, twistFor } from './daily.ts';
+import { TWISTS } from './generator.ts';
+import { moverDistance } from './movers.ts';
 import { generateCourse } from './generator.ts';
 import { hashString } from './math.ts';
-import { replayCourse } from './replay.ts';
+import { replayCourse, trace } from './replay.ts';
 import { solve } from './solver.ts';
 
 const dates = Array.from({ length: 50 }, (_, i) =>
@@ -88,4 +90,46 @@ void test('generation is fast (< 300 ms per day on average)', () => {
   const avg = (performance.now() - t0) / n;
   console.log(`dailyCourse average: ${avg.toFixed(1)} ms`);
   assert.ok(avg < 300, `${avg.toFixed(0)} ms`);
+});
+
+void test('the twist rotates by date and every twist shows up', () => {
+  const seen = new Set(dates.map((d) => twistFor(d)));
+  assert.equal(seen.size, TWISTS.length);
+  assert.equal(twistFor('2026-12-01'), twistFor('2026-12-01'));
+  const low = dates.find((d) => twistFor(d) === 'low-gravity')!;
+  assert.equal(dailyCourse(low, 'neon-night').course.gravity, 0.75);
+  const windy = dates.find((d) => twistFor(d) === 'windy')!;
+  assert.ok(dailyCourse(windy, 'neon-night').course.winds.length >= 4);
+});
+
+void test('extras are fair: par collects no stars, clears movers, survives drops', () => {
+  for (const date of dates.slice(0, 12)) {
+    const d = dailyCourse(date, 'neon-night');
+    const c = d.course;
+    const stars = c.pickups.filter((k) => k.kind === 'star').length;
+    assert.ok(stars >= 9, `${date}: ${stars} stars`);
+    assert.equal(c.pickups.filter((k) => k.kind === 'boost').length, 3);
+    const r = replayCourse(c, d.parLog);
+    assert.equal(r.finished, true);
+    assert.equal(r.stars, 0, `${date}: stars are off the par line`);
+    const path = trace(c, d.parLog);
+    for (const m of c.movers) {
+      let min = Infinity;
+      path.forEach((p, t) => (min = Math.min(min, moverDistance(m, t, p.x, p.y))));
+      assert.ok(min > 20, `${date}: ${m.kind} passes ${min.toFixed(1)} px from par`);
+    }
+  }
+});
+
+void test('every day has moving hazards and surprises somewhere', () => {
+  let movers = 0;
+  let drops = 0;
+  for (const date of dates.slice(0, 12)) {
+    const c = dailyCourse(date, 'neon-night').course;
+    movers += c.movers.length;
+    drops += c.drops.length;
+    assert.ok(c.events.length >= 3);
+  }
+  assert.ok(movers >= 24, `movers ${movers}`);
+  assert.ok(drops >= 8, `drops ${drops}`);
 });

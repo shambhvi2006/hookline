@@ -11,6 +11,27 @@ export const SECTIONS: readonly Section[] = [
   { name: 'Last Stretch', from: 0.85 },
 ];
 
+/** A course with none of the daily extras (prototype, tests). */
+export const EMPTY_EXTRAS = {
+  twist: 'calm',
+  gravity: 1,
+  pickups: [],
+  movers: [],
+  winds: [],
+  drops: [],
+  events: [],
+} as const satisfies Pick<Course, 'twist' | 'gravity' | 'pickups' | 'movers' | 'winds' | 'drops' | 'events'>;
+
+/** Index (0-based) of the section/level at x. */
+export const sectionIndexAt = (course: Course, x: number): number => {
+  const f = x / course.end;
+  let idx = 0;
+  course.sections.forEach((s, i) => {
+    if (f >= s.from) idx = i;
+  });
+  return idx;
+};
+
 export const sectionAt = (course: Course, x: number): string => {
   const f = x / course.end;
   let name = course.sections[0]?.name ?? '';
@@ -61,5 +82,6 @@ export const prototypeCourse = (seed: number, worldId = 'neon-night'): Course =>
     spikes,
     splits: [END * 0.25, END * 0.5, END * 0.75],
     sections: SECTIONS,
+    ...EMPTY_EXTRAS,
   };
 };

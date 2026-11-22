@@ -17,6 +17,7 @@ import {
   VIEW_H,
 } from './constants.ts';
 import { clamp, dist, dsin } from './math.ts';
+import { dropRect, moverDistance } from './movers.ts';
 import type { Course, Hook, HookOptions, Input, PlayerState } from './types.ts';
 
 export const hookX = (h: Hook, tick: number): number =>
@@ -35,7 +36,15 @@ export const newPlayer = (course: Course): PlayerState => ({
   dead: null,
   finished: false,
   splitTicks: course.splits.map(() => -1),
+  picked: [],
+  stars: 0,
+  dropTicks: course.drops.map(() => -1),
 });
+
+export const STAR_RADIUS = 12;
+export const BOOST_RADIUS = 20;
+export const BOOST_SPEED = 380; // added along the ring's direction
+export const STAR_BONUS_TICKS = 60; // each star takes 0.5 s off your time
 
 /**
  * Up to three reachable hooks (SPEC §2):
@@ -94,7 +103,13 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   }
   if (!input.hold && p.hook !== -1) p.hook = -1;
 
-  p.vy += GRAVITY * DT;
+  p.vy += GRAVITY * course.gravity * DT;
+  for (const w of course.winds) {
+    if (p.x >= w.x && p.x <= w.x + w.w && p.y >= w.y && p.y <= w.y + w.h) {
+      p.vx += w.ax * DT;
+      p.vy += w.ay * DT;
+    }
+  }
   const sp = dist(p.vx, p.vy);
   if (sp > MAX_SPEED) {
     p.vx *= MAX_SPEED / sp;
@@ -158,6 +173,39 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
         break;
       }
     }
+  }
+  // pickups
+  for (let i = 0; i < course.pickups.length; i++) {
+    const k = course.pickups[i]!;
+    const reach = (k.kind === 'star' ? STAR_RADIUS : BOOST_RADIUS) + r;
+    if (Math.abs(p.x - k.x) > reach || Math.abs(p.y - k.y) > reach) continue;
+    if (dist(p.x - k.x, p.y - k.y) >= reach || p.picked.includes(i)) continue;
+    p.picked.push(i);
+    if (k.kind === 'star') p.stars++;
+    else {
+      p.vx += k.dx * BOOST_SPEED;
+      p.vy += k.dy * BOOST_SPEED;
+    }
+  }
+  // moving hazards
+  if (!p.dead) {
+    for (const m of course.movers) {
+      if (Math.abs(m.x - p.x) > m.len + m.amp + 60) continue;
+      if (moverDistance(m, tick, p.x, p.y) < r) {
+        p.dead = 'hit';
+        break;
+      }
+    }
+  }
+  // falling billboards
+  for (let i = 0; i < course.drops.length; i++) {
+    const d = course.drops[i]!;
+    if (p.dropTicks[i] === -1 && p.x >= d.trigger) p.dropTicks[i] = tick;
+    if (p.dead) continue;
+    const rect = dropRect(d, p.dropTicks[i]!, tick);
+    const cx = clamp(p.x, rect.x, rect.x + rect.w);
+    const cy = clamp(p.y, rect.y, rect.y + rect.h);
+    if (dist(p.x - cx, p.y - cy) < r) p.dead = 'crushed';
   }
   if (!p.dead && p.x >= course.end) p.finished = true;
   if (!p.dead && !p.finished && tick >= MAX_TICKS) p.dead = 'timeout';

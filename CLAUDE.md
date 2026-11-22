@@ -40,7 +40,8 @@ src/
       bot.ts         # prototype bot policy (kept for comparison tests only)
       solver.ts      # solver bot: policy + DFS over hook choice / grab wait / release angle
       generator.ts   # generateCourse(seed, worldId): hooks -> solve -> skyline around the par line
-      daily.ts       # noisy bots, dailyCourse(date, worldId): seed search + difficulty band
+      daily.ts       # noisy bots, twistFor(date), dailyCourse(date, worldId): seed search + difficulty band
+      movers.ts      # moving hazards + falling billboards as pure functions of the tick
       *.test.ts      # node:test unit tests (tsconfig: tools/tsconfig.test.json)
     swinger.ts       # character options, presets (Kite/Mira/Bolt/Fern), unlocks, parseLook validator
     worlds/          # world definitions (data only, Phase 4)
@@ -48,6 +49,7 @@ src/
     game.ts          # Phaser config (RESIZE scale, 3 pointers) -> Play scene
     scenes/Play.ts   # the game: sim is the source of truth, Phaser only renders
     scenes/Creator.ts# swinger creator (tabs, live preview, locks, randomise)
+    game/extrasDraw.ts  # pickups, movers, wind, billboards, twist labels
     game/swingerDraw.ts # drawSwinger / drawRope / drawTrail / fillPoly (all code-drawn)
     game/theme.ts    # Neon Night palette (moves to shared/worlds in Phase 4)
     game/storage.ts  # localStorage best run / attempts (try/catch; server takes over in Phase 6)
@@ -66,6 +68,9 @@ src/
 - Static world (buildings, hazards, gates, street) is baked once per course into 1024-px chunk textures; only hooks, rope, player, ghosts and markers are redrawn per frame.
 - Sim runs at fixed 120 Hz with an accumulator; rendering interpolates between the previous and current tick.
 - Depth: buildings are drawn with a fake-3D roof + side face (DEPTH_X/DEPTH_Y); collisions still use the front rectangle. Parallax skyline layers are baked once into tiling textures. Foreground power lines + haze live on the HUD camera.
+- Daily extras live in the shared sim: stars (−0.5 s each, score = ticks − 60·stars), boost rings, moving hazards (ball/drone/birds/fan), wind zones, falling billboards, and a daily twist (calm, windy, low-gravity, blackout, rush-hour, star-shower) chosen by `twistFor(date)`. Winds/gravity are placed before solving; everything else is placed around the par line and the par run is replayed at the end (anything it hits is removed). Visual surprises (train, searchlights, fireworks) are client-only.
+- Levels = the six course sections. The client shows a "LEVEL n" banner on entry and a level map (cleared state, ★ found per level) on the start/death/finish screens.
+- On localhost, `?day=YYYY-MM-DD` previews any day's course.
 - Swinger art is drawn at FIGURE_SCALE (1.25x) around the hitbox centre: cosmetic only.
 - Unlock progress is local for now (finishes, deaths, days played); `bestRank` comes from the server in Phase 6.
 - Controls: left 28% of the screen = high hook, right 28% = far hook, middle (or Space/↑) = auto. Keys: ←/A high, →/D far. The choice is latched when you press.

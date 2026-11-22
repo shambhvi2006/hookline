@@ -1,13 +1,14 @@
 export * from './constants.ts';
 export * from './types.ts';
 export { mulberry32, hashString, dsin, dist } from './math.ts';
-export { SECTIONS, sectionAt, prototypeCourse } from './course.ts';
-export { newPlayer, step, hookOptions, hookX } from './step.ts';
+export { SECTIONS, EMPTY_EXTRAS, sectionAt, sectionIndexAt, prototypeCourse } from './course.ts';
+export { newPlayer, step, hookOptions, hookX, STAR_RADIUS, BOOST_RADIUS, STAR_BONUS_TICKS } from './step.ts';
+export { moverPos, moverDistance, fanAngle, dropRect, MOVER_RADIUS } from './movers.ts';
 export { InputRecorder, isValidLog, replay, replayCourse, toResult, trace } from './replay.ts';
 export { botHold, runBot } from './bot.ts';
 export { solve, wantsGrab, wantsRelease } from './solver.ts';
 export type { SolveResult } from './solver.ts';
-export { generateCourse } from './generator.ts';
+export { generateCourse, TWISTS } from './generator.ts';
 export type { GeneratedCourse } from './generator.ts';
-export { dailyCourse, noisyStats, runNoisyBot, MIN_FINISH_RATE, MAX_FINISH_RATE, FALLBACK_SEED_KEY } from './daily.ts';
+export { dailyCourse, twistFor, noisyStats, runNoisyBot, MIN_FINISH_RATE, MAX_FINISH_RATE, FALLBACK_SEED_KEY } from './daily.ts';
 export type { DailyCourse, NoisyStats } from './daily.ts';

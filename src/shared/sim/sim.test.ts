@@ -2,11 +2,12 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import * as C from './constants.ts';
-import { dsin, hashString } from './math.ts';
-import { prototypeCourse } from './course.ts';
+import { dist, dsin, hashString } from './math.ts';
+import { moverPos } from './movers.ts';
+import { EMPTY_EXTRAS, prototypeCourse } from './course.ts';
 import { InputRecorder, isValidLog, replay, replayCourse } from './replay.ts';
 import { runBot } from './bot.ts';
-import { hookOptions, newPlayer, step } from './step.ts';
+import { STAR_BONUS_TICKS, hookOptions, newPlayer, step } from './step.ts';
 import type { Course, InputLog } from './types.ts';
 
 type ProtoHook = { bx: number; y: number; A: number; w: number; ph: number };
@@ -148,6 +149,7 @@ const flatCourse = (over: Partial<Course>): Course => ({
   spikes: [],
   splits: [],
   sections: [{ name: 'Warm-up', from: 0 }],
+  ...EMPTY_EXTRAS,
   ...over,
 });
 
@@ -202,8 +204,65 @@ void test('high / far options pick different hooks when available', () => {
 });
 
 void test('sim, solver and generator use no Math.random / Date / inexact Math', () => {
-  for (const f of ['constants', 'math', 'course', 'step', 'replay', 'solver', 'generator', 'daily']) {
+  for (const f of ['constants', 'math', 'course', 'step', 'replay', 'solver', 'generator', 'daily', 'movers']) {
     const src = readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(src, /Math\.random|Date\.|performance\.now|Math\.(sin|cos|hypot|atan2|pow)\b/, f);
   }
+});
+
+// ---------------------------------------------------------------- daily extras
+
+const still = { hold: false, choice: 'auto' } as const;
+const run = (c: Course, ticks: number) => {
+  const p = newPlayer(c);
+  for (let i = 0; i < ticks && !p.dead; i++) step(c, p, still);
+  return p;
+};
+
+void test('stars are collected once and take 0.5 s off the score', () => {
+  const c = flatCourse({
+    end: 200,
+    buildings: [{ x: 0, y: 200, w: 400, h: 360 }],
+    pickups: [
+      { x: 120, y: 191, kind: 'star', dx: 0, dy: 0 },
+      { x: 160, y: 191, kind: 'star', dx: 0, dy: 0 },
+    ],
+  });
+  const r = replayCourse(c, []);
+  assert.equal(r.finished, true);
+  assert.equal(r.stars, 2);
+  assert.equal(r.scoreTicks, r.ticks - 2 * STAR_BONUS_TICKS);
+});
+
+void test('boost rings push along their direction once', () => {
+  const ring = { x: 70, y: 150, kind: 'boost' as const, dx: 0, dy: -1 };
+  const p = run(flatCourse({ pickups: [ring] }), 2);
+  assert.ok(p.vy < -300, `vy ${p.vy}`);
+  assert.deepEqual(p.picked, [0]);
+});
+
+void test('wind zones and low gravity change the flight', () => {
+  const plain = run(flatCourse({}), 30);
+  const up = run(flatCourse({ winds: [{ x: 0, y: -600, w: 1000, h: 1200, ax: 0, ay: -900 }] }), 30);
+  const low = run(flatCourse({ gravity: 0.75 }), 30);
+  assert.ok(up.y < plain.y);
+  assert.ok(low.y < plain.y && low.y > up.y);
+});
+
+void test('moving hazards and falling billboards kill', () => {
+  const drone = flatCourse({ movers: [{ kind: 'drone', x: 100, y: 160, amp: 0, freq: 1, phase: 0, len: 0 }] });
+  assert.equal(replayCourse(drone, []).deathCause, 'hit');
+  // running along a roof under a billboard that breaks loose as you pass x = 100
+  const roof = { x: 0, y: 200, w: 3000, h: 360 };
+  const drop = flatCourse({ buildings: [roof], drops: [{ x: 160, y: 20, w: 200, h: 60, trigger: 100 }] });
+  assert.equal(replayCourse(drop, []).deathCause, 'crushed');
+  const never = flatCourse({ buildings: [roof], end: 1200, drops: [{ x: 160, y: 20, w: 200, h: 60, trigger: 5000 }] });
+  assert.equal(replayCourse(never, []).finished, true);
+});
+
+void test('mover positions are periodic and exact', () => {
+  const m = { kind: 'ball' as const, x: 0, y: 0, amp: 0.7, freq: 2, phase: 0.3, len: 100 };
+  const a = moverPos(m, 10);
+  assert.ok(Math.abs(dist(a.x, a.y) - 100) < 1e-9); // stays on its chain
+  assert.deepEqual(moverPos(m, 10), a);
 });

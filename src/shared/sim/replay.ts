@@ -1,6 +1,6 @@
 import { MAX_TICKS } from './constants.ts';
 import { prototypeCourse, sectionAt } from './course.ts';
-import { newPlayer, step } from './step.ts';
+import { STAR_BONUS_TICKS, newPlayer, step } from './step.ts';
 import type { Choice, Course, Input, InputLog, PlayerState, RunResult } from './types.ts';
 
 const CHOICES: readonly Choice[] = ['auto', 'high', 'far'];
@@ -45,6 +45,8 @@ export const toResult = (course: Course, p: PlayerState): RunResult => ({
   deathCause: p.dead,
   deathSection: p.dead ? sectionAt(course, p.x) : null,
   splitTicks: [...p.splitTicks],
+  stars: p.stars,
+  scoreTicks: p.finished ? p.tick - p.stars * STAR_BONUS_TICKS : null,
 });
 
 /** Re-runs a log against a course. Identical inputs always give an identical result. */

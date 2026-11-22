@@ -10,6 +10,31 @@ export type Rect = { x: number; y: number; w: number; h: number };
 
 export type Section = { name: string; from: number }; // from = fraction of COURSE_END
 
+/** star: collect for -0.5 s; boost: one-time push along (dx, dy) (unit vector). */
+export type Pickup = { x: number; y: number; kind: 'star' | 'boost'; dx: number; dy: number };
+
+/**
+ * Moving hazards; positions are pure functions of the tick (see movers.ts).
+ * ball: wrecking ball hanging from (x, y) on a chain of `len`, swinging `amp` radians
+ * drone: patrol drone bobbing vertically around (x, y) by `amp`
+ * birds: flock sweeping horizontally around (x, y) by `amp`
+ * fan: spinning blade of half-length `len` around (x, y)
+ */
+export type MoverKind = 'ball' | 'drone' | 'birds' | 'fan';
+export type Mover = { kind: MoverKind; x: number; y: number; amp: number; freq: number; phase: number; len: number };
+
+/** Wind zone: constant acceleration (px/s²) while inside the rect. */
+export type Wind = { x: number; y: number; w: number; h: number; ax: number; ay: number };
+
+/** A billboard that breaks loose and falls when the player passes `trigger` (x). */
+export type Drop = { x: number; y: number; w: number; h: number; trigger: number };
+
+/** Purely visual surprises, fired when the player passes `x`. */
+export type VisualEvent = { kind: 'fireworks' | 'train' | 'searchlight'; x: number };
+
+/** Rule of the day. Physics twists are applied inside the sim so replays stay exact. */
+export type Twist = 'calm' | 'windy' | 'low-gravity' | 'blackout' | 'rush-hour' | 'star-shower';
+
 export type Course = {
   seed: number;
   worldId: string;
@@ -21,9 +46,16 @@ export type Course = {
   spikes: readonly Rect[];
   splits: readonly number[]; // x of split gates
   sections: readonly Section[];
+  twist: Twist;
+  gravity: number; // multiplier on GRAVITY
+  pickups: readonly Pickup[];
+  movers: readonly Mover[];
+  winds: readonly Wind[];
+  drops: readonly Drop[];
+  events: readonly VisualEvent[];
 };
 
-export type DeathCause = 'fell' | 'spiked' | 'wall' | 'timeout';
+export type DeathCause = 'fell' | 'spiked' | 'wall' | 'hit' | 'crushed' | 'timeout';
 
 export type PlayerState = {
   tick: number;
@@ -40,6 +72,11 @@ export type PlayerState = {
   finished: boolean;
   /** tick at which each split gate was crossed (-1 = not yet) */
   splitTicks: number[];
+  /** indices of pickups taken, in order */
+  picked: number[];
+  stars: number;
+  /** tick at which each drop was triggered (-1 = not yet) */
+  dropTicks: number[];
 };
 
 /** One entry per input *change*. Ticks must be strictly increasing. */
@@ -57,4 +94,7 @@ export type RunResult = {
   deathCause: DeathCause | null;
   deathSection: string | null;
   splitTicks: number[];
+  stars: number;
+  /** finish time minus star bonuses; what the leaderboard ranks (finishers only) */
+  scoreTicks: number | null;
 };

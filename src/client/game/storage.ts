@@ -12,9 +12,22 @@ export type DayRecord = {
   bestMaxX: number;
   attempts: number;
   deaths: number[]; // x positions
+  /** star pickups found on any attempt today (indices into course.pickups) */
+  starsFound: number[];
+  /** best score (finish ticks minus star bonus) */
+  bestScore: number | null;
 };
 
-const emptyDay = (): DayRecord => ({ bestTicks: null, bestLog: null, bestSplits: null, bestMaxX: 0, attempts: 0, deaths: [] });
+const emptyDay = (): DayRecord => ({
+  bestTicks: null,
+  bestLog: null,
+  bestSplits: null,
+  bestMaxX: 0,
+  attempts: 0,
+  deaths: [],
+  starsFound: [],
+  bestScore: null,
+});
 
 const read = (key: string): unknown => {
   try {
@@ -34,14 +47,14 @@ const write = (key: string, value: unknown): void => {
 };
 
 export const loadDay = (day: string): DayRecord => {
-  const v = read(`hookline:day:${day}`);
+  const v = read(`hookline:day:v2:${day}`);
   if (typeof v !== 'object' || v === null) return emptyDay();
   return { ...emptyDay(), ...(v as Partial<DayRecord>) };
 };
 
 export const saveDay = (day: string, rec: DayRecord): void => {
   // keep the death list bounded
-  write(`hookline:day:${day}`, { ...rec, deaths: rec.deaths.slice(-300) });
+  write(`hookline:day:v2:${day}`, { ...rec, deaths: rec.deaths.slice(-300) });
 };
 
 export const loadTotalAttempts = (): number => {
