@@ -2,6 +2,8 @@ import { Hono } from 'hono';
 import type { Context as HonoContext } from 'hono';
 import { context } from '@devvit/web/server';
 import type {
+  EndlessResponse,
+  EndlessRunResponse,
   ErrorResponse,
   LeaderboardResponse,
   LevelListResponse,
@@ -14,6 +16,7 @@ import type {
 } from '../../shared/api';
 import { RunRejected, getLeaderboard, getLook, getToday, saveLook, submitRun } from '../../shared/service/service';
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
+import { getEndless, getEndlessBoard, submitEndlessRun } from '../../shared/service/endless';
 import { postLevel } from '../core/post';
 import { redisKV } from '../core/redisKV';
 
@@ -128,5 +131,35 @@ api.get('/levels/:id/leaderboard', async (c) => {
     return c.json<LeaderboardResponse>(await getLevelBoard(redisKV, currentUser(), c.req.param('id')));
   } catch (e) {
     return rejected(c, e, 'load level board');
+  }
+});
+
+// ---------------------------------------------------------------- endless
+
+api.get('/endless', async (c) => {
+  try {
+    return c.json<EndlessResponse>(await getEndless(redisKV, currentUser(), new Date()));
+  } catch (e) {
+    return rejected(c, e, 'load endless');
+  }
+});
+
+api.post('/endless/run', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to save runs');
+  try {
+    const body: unknown = await c.req.json();
+    return c.json<EndlessRunResponse>(await submitEndlessRun(redisKV, user, body, new Date()));
+  } catch (e) {
+    if (e instanceof RunRejected && e.message === 'stale day') return fail(c, 409, e.message);
+    return rejected(c, e, 'save endless run');
+  }
+});
+
+api.get('/endless/leaderboard', async (c) => {
+  try {
+    return c.json<LeaderboardResponse>(await getEndlessBoard(redisKV, currentUser(), new Date()));
+  } catch (e) {
+    return rejected(c, e, 'load endless board');
   }
 });

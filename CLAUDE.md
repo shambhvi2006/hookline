@@ -43,6 +43,7 @@ src/
       daily.ts       # noisy bots, twistFor(date), dailyCourse(date, worldId): seed search + difficulty band
       movers.ts      # moving hazards + falling billboards as pure functions of the tick
       level.ts       # community levels: Level format (grid-snapped), parseLevel, levelCourse, starterLevel
+      endless.ts     # endless city: Endless (grows zone by zone), runEndless/traceEndless, zones, metres
       *.test.ts      # node:test unit tests (tsconfig: tools/tsconfig.test.json)
     swinger.ts       # character options, presets (Kite/Mira/Bolt/Fern), unlocks, parseLook validator
     worlds/          # world definitions (data only, Phase 4)
@@ -95,6 +96,14 @@ src/
 - Redis: level:{id}, lvstats:{id} (attempts/players/clears, creator excluded), lvatt:{id}, lvbest:{id}:{user}, lvlb:{id}, levels:new|hard|played (zsets), levels:seq, lvpub:{day}.
 - A level post opens straight into its level (game.ts reads `context.postData.levelId`; on localhost `?level=id`). The splash shows the level name and maker.
 - Roof hop: pressing on a roof with no hook in reach jumps (ROOF_JUMP_SPEED); keep holding to grab mid-air.
+
+## Endless mode (Nov 23)
+- One endless city per UTC day (`endlessSeed(day)`), same for everyone. Score = distance in metres (10 px = 1 m), daily board `elb:{day}` (score = −metres), best `ebest:{day}:{user}`, attempts `eatt:{day}`. Routes: GET /api/endless, POST /api/endless/run (server replays with runEndless), GET /api/endless/leaderboard.
+- `Endless` builds 2000-px zones in order: lay out hooks (2 zones ahead) → extend the par line with `solveFrom` (1 zone ahead) → skyline/hazards around it → verify the par replays exactly (removes any piece it hits). Difficulty ramps to zone 7 (`zoneClearance`), then clearance shrinks slowly.
+- Par hand-off between zones happens only right after a release that the solver followed with another grab (otherwise it can hand over a doomed long jump). If a zone can't be solved, the unused hooks beyond the last hand-off are laid out again, easier (`relayout`).
+- The course object grows in place (arrays only appended; indices stay valid). Anything appended is ≥ 1 zone ahead of the player, so client and server see the same city at every tick. Courses can set `maxTicks` (endless: 15 min).
+- Client streams: one heavy job per frame (a zone or a 1024-px chunk); chunks 0–2 stay baked for instant restarts, far ones are destroyed with their textures.
+- `daily courses are unchanged` test pins fingerprints of the daily generator output: any change to solver/step that alters dailies fails it.
 
 ## Roadmap decisions (Nov 22)
 - Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).

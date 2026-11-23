@@ -23,13 +23,13 @@ export class InputRecorder {
 }
 
 /** Validates shape and ordering; rejects anything a real client could not produce. */
-export const isValidLog = (log: unknown): log is InputLog => {
+export const isValidLog = (log: unknown, maxTicks = MAX_TICKS): log is InputLog => {
   if (!Array.isArray(log) || log.length > 20000) return false;
   let last = 0;
   for (const e of log) {
     if (typeof e !== 'object' || e === null) return false;
     const { t, hold, choice } = e as Record<string, unknown>;
-    if (typeof t !== 'number' || !Number.isInteger(t) || t <= last || t > MAX_TICKS) return false;
+    if (typeof t !== 'number' || !Number.isInteger(t) || t <= last || t > maxTicks) return false;
     if (typeof hold !== 'boolean') return false;
     if (typeof choice !== 'string' || !CHOICES.includes(choice as Choice)) return false;
     last = t;

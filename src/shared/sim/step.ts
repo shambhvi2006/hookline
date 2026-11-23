@@ -204,14 +204,14 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   // falling billboards
   for (let i = 0; i < course.drops.length; i++) {
     const d = course.drops[i]!;
-    if (p.dropTicks[i] === -1 && p.x >= d.trigger) p.dropTicks[i] = tick;
+    if ((p.dropTicks[i] ?? -1) === -1 && p.x >= d.trigger) p.dropTicks[i] = tick;
     if (p.dead) continue;
-    const rect = dropRect(d, p.dropTicks[i]!, tick);
+    const rect = dropRect(d, p.dropTicks[i] ?? -1, tick);
     const cx = clamp(p.x, rect.x, rect.x + rect.w);
     const cy = clamp(p.y, rect.y, rect.y + rect.h);
     if (dist(p.x - cx, p.y - cy) < r) p.dead = 'crushed';
   }
   if (!p.dead && p.x >= course.end) p.finished = true;
-  if (!p.dead && !p.finished && tick >= MAX_TICKS) p.dead = 'timeout';
+  if (!p.dead && !p.finished && tick >= (course.maxTicks ?? MAX_TICKS)) p.dead = 'timeout';
   return p;
 };

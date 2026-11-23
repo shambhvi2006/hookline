@@ -219,7 +219,7 @@ void test('high / far options pick different hooks when available', () => {
 });
 
 void test('sim, solver and generator use no Math.random / Date / inexact Math', () => {
-  for (const f of ['constants', 'math', 'course', 'step', 'replay', 'solver', 'generator', 'daily', 'movers']) {
+  for (const f of ['constants', 'math', 'course', 'step', 'replay', 'solver', 'generator', 'daily', 'movers', 'level', 'endless']) {
     const src = readFileSync(new URL(`./${f}.ts`, import.meta.url), 'utf8').replace(/\/\/.*|\/\*[\s\S]*?\*\//g, '');
     assert.doesNotMatch(src, /Math\.random|Date\.|performance\.now|Math\.(sin|cos|hypot|atan2|pow)\b/, f);
   }

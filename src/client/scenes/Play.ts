@@ -1,7 +1,14 @@
 import * as Phaser from 'phaser';
 import {
   DT,
+  Endless,
   InputRecorder,
+  ZONE_W,
+  endlessSeed,
+  metres,
+  traceEndless,
+  zoneName,
+  zoneOf,
   MAX_SPEED,
   VIEW_H,
   dailyCourse,
@@ -24,8 +31,8 @@ import type { Look } from '../../shared/swinger';
 import { emptyDay, hasSeenHowTo, loadDay, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
-import { fetchToday, postLevelRun, postRun } from '../game/api';
-import type { TodayResponse } from '../../shared/api';
+import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postRun } from '../game/api';
+import type { EndlessResponse, TodayResponse } from '../../shared/api';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
@@ -100,6 +107,15 @@ const skyAt = (f: number): { top: number; bottom: number; haze: number } => {
   return { top: mixColor(a.top, b.top, t), bottom: mixColor(a.bottom, b.bottom, t), haze: mixColor(a.haze, b.haze, t) };
 };
 
+// The endless city keeps growing as people play; one per day, kept for the session.
+let endlessCache: { day: string; e: Endless } | null = null;
+const getEndless = (day: string): Endless => {
+  if (endlessCache?.day !== day) endlessCache = { day, e: new Endless(endlessSeed(day), WORLD_ID) };
+  return endlessCache.e;
+};
+const ENDLESS_NIGHT_ZONES = 7; // fully night by this zone
+const KEEP_CHUNKS = 3; // endless: chunks near the start stay baked (instant restarts)
+
 // The daily course is the same for the whole session: build it once.
 let dailyCache: { day: string; daily: DailyCourse } | null = null;
 const getDaily = (day: string): DailyCourse => {
@@ -162,6 +178,7 @@ export class Play extends Phaser.Scene {
   private serverText!: Phaser.GameObjects.Text;
   private tagTexts: Phaser.GameObjects.Text[] = [];
   private server: TodayResponse | null = null;
+  private endlessServer: EndlessResponse | null = null;
   private others: OtherGhost[] = [];
   private runId = 0;
   private lastRun: { id: number; res: { rank: number | null; players: number } | null; pending: boolean } | null = null;
@@ -188,6 +205,13 @@ export class Play extends Phaser.Scene {
   private popAt = -9999;
   private trainAt = -9999;
   private searchAt = -9999;
+  private endless: Endless | null = null;
+  private endlessBtn!: Phaser.GameObjects.Text;
+  private chunkMap = new Map<number, Phaser.GameObjects.Image>();
+  private chunkWorld = '';
+  private decor: (bi: number) => { lit: number; kind: number; at: number } = () => ({ lit: 0, kind: 0, at: 0 });
+  private passedBest = false;
+  private bestTag!: Phaser.GameObjects.Text;
 
   constructor() {
     super('Play');
@@ -215,10 +239,16 @@ export class Play extends Phaser.Scene {
     } else if (tg.kind === 'test') {
       this.daily = { course: levelCourse(tg.level, 'Test run'), parLog: [], parTicks: 0, noisy, attempt: 0 };
       this.recordKey = null;
+    } else if (tg.kind === 'endless') {
+      const e = getEndless(this.day);
+      while (e.ready < 3 && !e.broken) e.next();
+      this.daily = { course: e.course, parLog: [], parTicks: 0, noisy, attempt: 0 };
+      this.recordKey = `endless-${this.day}`;
     } else {
       this.daily = getDaily(this.day);
       this.recordKey = this.day;
     }
+    this.endless = tg.kind === 'endless' ? getEndless(this.day) : null;
     this.course = this.daily.course;
     this.record = this.recordKey ? loadDay(this.recordKey) : emptyDay();
     this.look = loadLook();
@@ -230,9 +260,11 @@ export class Play extends Phaser.Scene {
     this.pointers.clear();
     this.keys.clear();
     this.server = null;
+    this.endlessServer = null;
     this.others = [];
     this.lastRun = null;
     this.chunks = [];
+    this.chunkMap = new Map();
     this.layers = [];
     this.dark = null;
 
@@ -296,18 +328,32 @@ export class Play extends Phaser.Scene {
       if (this.mode === 'run') return;
       const tg = this.target;
       if (tg.kind === 'level') this.scene.start('Leaderboard', { levelId: tg.info.id });
+      else if (tg.kind === 'endless') this.scene.start('Leaderboard', { endless: true });
       else if (tg.kind === 'daily') this.scene.start('Leaderboard');
     });
     this.levelsBtn = text(16, '#0b0e1c', '800')
       .setOrigin(0.5)
-      .setText(this.target.kind === 'daily' ? '⚑  Levels' : this.target.kind === 'test' ? '◀  Back to builder' : '◀  All levels')
+      .setText(
+        this.target.kind === 'daily' ? '⚑  Levels' : this.target.kind === 'test' ? '◀  Back to builder' : this.target.kind === 'endless' ? '◀  Daily' : '◀  All levels',
+      )
       .setPadding(18, 13, 18, 13)
       .setBackgroundColor('#ffd84a')
       .setInteractive({ useHandCursor: true });
     this.levelsBtn.on('pointerup', () => {
       if (this.mode === 'run') return;
-      this.scene.start(this.target.kind === 'test' ? 'Builder' : 'Levels');
+      if (this.target.kind === 'endless') this.scene.start('Play', { target: { kind: 'daily' } });
+      else this.scene.start(this.target.kind === 'test' ? 'Builder' : 'Levels');
     });
+    this.endlessBtn = text(16, '#0b0e1c', '800')
+      .setOrigin(0.5)
+      .setText('∞  Endless')
+      .setPadding(18, 13, 18, 13)
+      .setBackgroundColor('#2fe0b0')
+      .setInteractive({ useHandCursor: true });
+    this.endlessBtn.on('pointerup', () => {
+      if (this.mode === 'ready') this.scene.start('Play', { target: { kind: 'endless' } });
+    });
+    this.bestTag = text(11, THEME.gold, '800').setOrigin(0.5, 1);
     this.serverText = text(13, THEME.hud, '700').setOrigin(0.5, 0).setAlign('center');
     this.tagTexts = [0, 1].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
     this.hideArt = loadHideArt();
@@ -336,6 +382,8 @@ export class Play extends Phaser.Scene {
       this.howBtn,
       this.leaderBtn,
       this.levelsBtn,
+      this.endlessBtn,
+      this.bestTag,
       this.serverText,
       ...this.tagTexts,
       this.starText,
@@ -361,6 +409,7 @@ export class Play extends Phaser.Scene {
     this.setupInput();
     this.scale.on('resize', this.onResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      if (this.endless) for (const [i, img] of [...this.chunkMap]) if (i >= KEEP_CHUNKS) this.dropChunk(i, img);
       this.scale.off('resize', this.onResize, this);
       this.input.keyboard?.removeAllListeners();
       this.game.events.off(Phaser.Core.Events.BLUR, this.releaseAll, this);
@@ -379,6 +428,31 @@ export class Play extends Phaser.Scene {
   private async loadServer(): Promise<void> {
     const tg = this.target;
     if (tg.kind === 'test') return;
+    if (tg.kind === 'endless') {
+      const t = await fetchEndless();
+      const e = this.endless;
+      if (!t || !this.live || !e) return;
+      if (t.day !== this.day) {
+        this.day = t.day;
+        this.scene.restart();
+        return;
+      }
+      this.endlessServer = t;
+      this.others = t.top
+        .filter((g) => g.username !== t.username)
+        .slice(0, 2)
+        .map((g) => ({ username: g.username, rank: g.rank, look: g.look, path: traceEndless(e, g.log) }));
+      const best = t.me.best;
+      if (best && best.score > metres(this.record.bestMaxX)) {
+        this.record.bestLog = best.log;
+        this.record.bestTicks = best.ticks;
+        this.record.bestScore = best.score;
+        this.rebuildBestPath();
+        this.record.bestMaxX = Math.max(this.record.bestMaxX, ...this.bestPath.map((q) => q.x));
+        this.saveRecord();
+      }
+      return;
+    }
     if (tg.kind === 'level') {
       const info = tg.info;
       this.others = info.top
@@ -429,6 +503,21 @@ export class Play extends Phaser.Scene {
     const tg = this.target;
     if (tg.kind === 'test') {
       if (this.p.finished) recordClear(tg.level, [...this.recorder.log], this.p.tick);
+      return;
+    }
+    if (tg.kind === 'endless') {
+      if (!this.endlessServer?.username) return;
+      const id = ++this.runId;
+      this.lastRun = { id, res: null, pending: true };
+      void postEndlessRun(this.day, [...this.recorder.log]).then((res) => {
+        if (this.lastRun?.id !== id) return;
+        this.lastRun = { id, res, pending: false };
+        const sv = this.endlessServer;
+        if (res && sv) {
+          sv.me.rank = res.rank ?? sv.me.rank;
+          sv.players = Math.max(sv.players, res.players);
+        }
+      });
       return;
     }
     if (tg.kind === 'level') {
@@ -548,6 +637,7 @@ export class Play extends Phaser.Scene {
     this.popAt = -9999;
     this.trainAt = -9999;
     this.searchAt = -9999;
+    this.passedBest = false;
   }
 
   private endRun(): void {
@@ -574,6 +664,13 @@ export class Play extends Phaser.Scene {
     } else {
       this.mode = 'dead';
       this.record.deaths.push(Math.round(p.x));
+      if (this.endless && p.maxX > this.record.bestMaxX) {
+        this.record.bestLog = [...this.recorder.log];
+        this.record.bestTicks = p.tick;
+        this.record.bestScore = metres(p.maxX);
+        this.record.bestMaxX = p.maxX;
+        this.rebuildBestPath();
+      }
       this.record.bestMaxX = Math.max(this.record.bestMaxX, p.maxX);
     }
     this.saveRecord();
@@ -581,7 +678,8 @@ export class Play extends Phaser.Scene {
   }
 
   private rebuildBestPath(): void {
-    this.bestPath = this.record.bestLog ? trace(this.course, this.record.bestLog) : [];
+    const log = this.record.bestLog;
+    this.bestPath = !log ? [] : this.endless ? traceEndless(this.endless, log) : trace(this.course, log);
   }
 
   // ---------------------------------------------------------------- frame
@@ -596,6 +694,7 @@ export class Play extends Phaser.Scene {
         this.prev = { x: this.p.x, y: this.p.y };
         const hold = this.holding;
         this.recorder.record(this.p.tick + 1, hold, this.choice);
+        this.endless?.ensure(this.p.x); // normally already built ahead (streamEndless)
         step(this.course, this.p, { hold, choice: this.choice });
         this.checkSplits();
         if (this.p.dead || this.p.finished) {
@@ -613,6 +712,7 @@ export class Play extends Phaser.Scene {
       if (this.trail.length > TRAIL_LEN) this.trail.shift();
     }
     this.updateCamera(pos, dt);
+    this.streamEndless();
     this.drawSky(pos);
     this.drawDynamic(pos, alpha, dt);
     this.drawForeground();
@@ -709,7 +809,7 @@ export class Play extends Phaser.Scene {
     const w = this.scale.width;
     const h = this.scale.height;
     const gap = 8;
-    const btns = [this.swingerBtn, this.howBtn, this.leaderBtn, this.levelsBtn].filter((b) => b.visible);
+    const btns = [this.swingerBtn, this.howBtn, this.leaderBtn, this.levelsBtn, this.endlessBtn].filter((b) => b.visible);
     const rows: Phaser.GameObjects.Text[][] = [];
     for (const b of btns) {
       const row = rows[rows.length - 1];
@@ -772,12 +872,22 @@ export class Play extends Phaser.Scene {
   /** Buildings, hazards, gates and street are static: bake them into chunk textures once. */
   private bakeWorld(): void {
     const c = this.course;
+    if (this.endless) {
+      // endless: chunks are baked as the city grows (streamEndless); decor is per building
+      const seed = c.seed;
+      this.decor = (bi) => {
+        const R = mulberry32((seed ^ Math.imul(bi + 1, 0x2c1b3c6d)) >>> 0);
+        return { lit: R(), kind: Math.floor(R() * 5), at: R() };
+      };
+      this.chunkWorld = `e${seed}`;
+      for (let i = 0; i < KEEP_CHUNKS; i++) this.ensureChunk(i);
+      return;
+    }
     const R = mulberry32(c.seed ^ 0x51ed);
-    const start = -CHUNK_W;
-    const end = c.end + CHUNK_W;
-    const n = Math.ceil((end - start) / CHUNK_W);
+    const n = Math.ceil((c.end + 2 * CHUNK_W) / CHUNK_W);
     const lit = c.buildings.map(() => R());
     const props = c.buildings.map(() => ({ kind: Math.floor(R() * 5), at: R() }));
+    this.decor = (bi) => ({ lit: lit[bi] ?? 0, kind: props[bi]?.kind ?? 0, at: props[bi]?.at ?? 0 });
 
     // Community levels all have seed 0, so their chunks are keyed by the layout itself;
     // otherwise a later test run would reuse the buildings baked for an earlier version.
@@ -785,126 +895,185 @@ export class Play extends Phaser.Scene {
     if (this.target.kind !== 'daily') {
       for (const k of this.textures.getTextureKeys()) if (k.startsWith('chunk-lv') && !k.startsWith(`chunk-${world}-`)) this.textures.remove(k);
     }
-    for (let i = 0; i < n; i++) {
-      const x0 = start + i * CHUNK_W;
-      const key = `chunk-${world}-${i}`;
-      if (this.textures.exists(key)) {
-        // already baked this session (e.g. coming back from the creator)
-        this.chunks.push(this.add.image(x0, CHUNK_TOP, key).setOrigin(0, 0));
-        continue;
-      }
-      const g = this.add.graphics();
-      g.translateCanvas(-x0, -CHUNK_TOP); // generateTexture ignores the object transform
+    this.chunkWorld = world;
+    for (let i = 0; i < n; i++) this.ensureChunk(i);
+  }
 
-      // street: sidewalk + road + lamps
-      g.fillStyle(THEME.sidewalk, 1).fillRect(x0 - 2, VIEW_H, CHUNK_W + 4, 14);
-      g.fillStyle(THEME.street, 1).fillRect(x0 - 2, VIEW_H + 14, CHUNK_W + 4, CHUNK_TOP + CHUNK_H - VIEW_H);
-      for (let lx = Math.ceil(x0 / 180) * 180; lx < x0 + CHUNK_W; lx += 180) {
-        g.fillStyle(THEME.lamp, 0.07).fillEllipse(lx, VIEW_H + 2, 46, 14);
-        g.fillStyle(THEME.lamp, 0.9).fillRect(lx - 2, VIEW_H + 2, 4, 3);
-        for (let k = 0; k < 6; k++) g.fillStyle(0x8a93c0, 0.35).fillRect(lx + 40 + k * 18, VIEW_H + 30, 10, 2);
-      }
+  private chunkX(i: number): number {
+    return -CHUNK_W + i * CHUNK_W;
+  }
 
-      c.buildings.forEach((b, bi) => {
-        if (b.x > x0 + CHUNK_W || b.x + b.w + DEPTH_X < x0) return;
-        // side face (extruded to the right) and roof face (extruded up)
-        g.fillStyle(THEME.buildingSide, 1);
-        fillPoly(g, [
-            { x: b.x + b.w, y: b.y },
-            { x: b.x + b.w + DEPTH_X, y: b.y + DEPTH_Y },
-            { x: b.x + b.w + DEPTH_X, y: VIEW_H },
-            { x: b.x + b.w, y: VIEW_H },
-          ]);
-        g.fillStyle(THEME.roofTop, 1);
-        fillPoly(g, [
-            { x: b.x, y: b.y },
-            { x: b.x + DEPTH_X, y: b.y + DEPTH_Y },
-            { x: b.x + b.w + DEPTH_X, y: b.y + DEPTH_Y },
-            { x: b.x + b.w, y: b.y },
-          ]);
-        // rooftop prop on the roof face
-        const pr = props[bi]!;
-        const px = b.x + 8 + pr.at * Math.max(0, b.w - 30);
-        const py = b.y + DEPTH_Y * 0.5;
-        if (pr.kind === 0) {
-          // water tank
-          g.fillStyle(THEME.prop, 1).fillRect(px + 2, py - 4, 2, 5).fillRect(px + 12, py - 4, 2, 5);
-          g.fillStyle(THEME.prop, 1).fillRoundedRect(px, py - 16, 16, 13, 3);
-          g.fillStyle(THEME.buildingEdge, 0.6).fillRect(px, py - 12, 16, 1.5);
-        } else if (pr.kind === 1) {
-          // antenna with warning light
-          g.lineStyle(2, THEME.prop, 1).lineBetween(px + 6, py, px + 6, py - 26);
-          g.lineStyle(1.5, THEME.prop, 1).lineBetween(px + 1, py - 16, px + 11, py - 16);
-          g.fillStyle(THEME.propLight, 0.25).fillCircle(px + 6, py - 27, 6);
-          g.fillStyle(THEME.propLight, 1).fillCircle(px + 6, py - 27, 2);
-        } else if (pr.kind === 2) {
-          // AC units
-          g.fillStyle(THEME.prop, 1).fillRect(px, py - 7, 12, 7).fillRect(px + 15, py - 7, 10, 7);
-          g.lineStyle(1, THEME.buildingEdge, 0.6).strokeCircle(px + 6, py - 3.5, 2.4);
-        }
-        // front face
-        g.fillStyle(THEME.building, 1).fillRect(b.x, b.y, b.w, b.h);
-        g.fillStyle(THEME.buildingEdge, 1).fillRect(b.x, b.y, b.w, 2.5);
-        g.fillStyle(0xffffff, 0.04).fillRect(b.x, b.y, 3, b.h);
-        // windows, with a soft glow on lit ones
-        const WR = mulberry32((c.seed + bi * 7919) >>> 0);
-        const density = 0.15 + lit[bi]! * 0.5;
-        for (let wy = b.y + 14; wy < VIEW_H - 10; wy += 22) {
-          for (let wx = b.x + 9; wx < b.x + b.w - 12; wx += 16) {
-            const on = WR() < density;
-            if (on) g.fillStyle(THEME.window, 0.12).fillRect(wx - 3, wy - 3, 13, 16);
-            g.fillStyle(on ? THEME.window : THEME.windowOff, on ? 0.9 : 1).fillRect(wx, wy, 7, 10);
-          }
-        }
-        // ground shading: buildings get darker toward the street (fake ambient occlusion)
-        for (let k = 0; k < 6; k++) g.fillStyle(0x000000, 0.06).fillRect(b.x, VIEW_H - 18 * (k + 1), b.w, 18 * (k + 1));
-      });
-
-      for (const s of c.spikes) {
-        if (s.x > x0 + CHUNK_W || s.x + s.w + DEPTH_X < x0) continue;
-        if (s.y < 0) {
-          // hanging hazard: billboard with depth, spikes along the bottom edge
-          const bottom = s.y + s.h;
-          g.fillStyle(0x16081c, 1);
-          fillPoly(g, [
-              { x: s.x + s.w, y: s.y },
-              { x: s.x + s.w + DEPTH_X * 0.6, y: s.y + DEPTH_Y * 0.6 },
-              { x: s.x + s.w + DEPTH_X * 0.6, y: bottom - 10 + DEPTH_Y * 0.6 },
-              { x: s.x + s.w, y: bottom - 10 },
-            ]);
-          g.fillStyle(THEME.hazardBody, 1).fillRect(s.x, s.y, s.w, s.h - 10);
-          for (let y = s.y; y < bottom - 10; y += 18) g.fillStyle(THEME.hazardStripe, 0.35).fillRect(s.x, y, s.w, 6);
-          g.fillStyle(THEME.spike, 0.18).fillRect(s.x - 4, bottom - 14, s.w + 8, 16);
-          g.fillStyle(THEME.spike, 1);
-          const teeth = Math.max(2, Math.round(s.w / 9));
-          const tw = s.w / teeth;
-          for (let k = 0; k < teeth; k++) g.fillTriangle(s.x + k * tw, bottom - 10, s.x + (k + 1) * tw, bottom - 10, s.x + (k + 0.5) * tw, bottom);
-        } else {
-          // spiked roof (with a warning glow)
-          g.fillStyle(THEME.spike, 0.15).fillRect(s.x - 2, s.y - 4, s.w + 4, s.h + 4);
-          g.fillStyle(THEME.spike, 1);
-          const teeth = Math.max(2, Math.round(s.w / 10));
-          const tw = s.w / teeth;
-          for (let k = 0; k < teeth; k++) g.fillTriangle(s.x + k * tw, s.y + s.h, s.x + (k + 1) * tw, s.y + s.h, s.x + (k + 0.5) * tw, s.y);
-        }
-      }
-
-      // split gates and finish
-      for (const sx of c.splits) {
-        if (sx < x0 || sx > x0 + CHUNK_W) continue;
-        for (let y = -120; y < VIEW_H; y += 24) g.fillStyle(0xffffff, 0.14).fillRect(sx - 1, y, 2, 12);
-      }
-      if (c.end >= x0 && c.end <= x0 + CHUNK_W + 20) {
-        for (let y = -140, k = 0; y < VIEW_H; y += 12, k++) {
-          g.fillStyle(k % 2 ? 0xffffff : 0x0b0e1c, 1).fillRect(c.end, y, 8, 12);
-          g.fillStyle(k % 2 ? 0x0b0e1c : 0xffffff, 1).fillRect(c.end + 8, y, 8, 12);
-        }
-      }
-
-      g.generateTexture(key, CHUNK_W, CHUNK_H);
-      g.destroy();
-      this.chunks.push(this.add.image(x0, CHUNK_TOP, key).setOrigin(0, 0));
+  /** Shows chunk i, baking its texture first if this session has not yet. */
+  private ensureChunk(i: number): void {
+    if (this.chunkMap.has(i)) return;
+    const x0 = this.chunkX(i);
+    const key = `chunk-${this.chunkWorld}-${i}`;
+    if (!this.textures.exists(key)) this.paintChunk(key, x0);
+    const img = this.add.image(x0, CHUNK_TOP, key).setOrigin(0, 0).setDepth(-1);
+    this.chunks.push(img);
+    this.chunkMap.set(i, img);
+    if (this.live) {
+      this.skyCam.ignore(img);
+      this.hudCam.ignore(img);
     }
+  }
+
+  /**
+   * Endless: keep building the city ahead of the player (one zone per frame at most), bake
+   * the chunk textures just ahead of the camera (one per frame), and free the ones far away.
+   */
+  private streamEndless(): void {
+    const e = this.endless;
+    if (!e) return;
+    const view = this.worldCam.worldView;
+    const first = Math.floor((view.x - 200 + CHUNK_W) / CHUNK_W);
+    const last = Math.floor((view.right + 1600 + CHUNK_W) / CHUNK_W);
+    // one heavy job per frame (a zone or a chunk), so phones don't stutter
+    let busy = false;
+    if (!e.broken && e.readyX < this.p.x + 3 * ZONE_W) {
+      e.next();
+      busy = true;
+    }
+    for (let i = Math.max(0, first); i <= last && !busy; i++) {
+      if (this.chunkMap.has(i)) continue;
+      if (this.chunkX(i) + CHUNK_W + 120 > e.readyX) break; // the city is not final that far yet
+      this.ensureChunk(i);
+      break;
+    }
+    for (const [i, img] of this.chunkMap) {
+      if (i < KEEP_CHUNKS || (i >= first - 1 && i <= last + 1)) continue;
+      this.dropChunk(i, img);
+    }
+  }
+
+  private dropChunk(i: number, img: Phaser.GameObjects.Image): void {
+    img.destroy();
+    this.chunkMap.delete(i);
+    this.chunks = this.chunks.filter((c) => c !== img);
+    const key = `chunk-${this.chunkWorld}-${i}`;
+    if (this.textures.exists(key)) this.textures.remove(key);
+  }
+
+  private paintChunk(key: string, x0: number): void {
+    const c = this.course;
+    const g = this.add.graphics();
+    g.translateCanvas(-x0, -CHUNK_TOP); // generateTexture ignores the object transform
+
+    // street: sidewalk + road + lamps
+    g.fillStyle(THEME.sidewalk, 1).fillRect(x0 - 2, VIEW_H, CHUNK_W + 4, 14);
+    g.fillStyle(THEME.street, 1).fillRect(x0 - 2, VIEW_H + 14, CHUNK_W + 4, CHUNK_TOP + CHUNK_H - VIEW_H);
+    for (let lx = Math.ceil(x0 / 180) * 180; lx < x0 + CHUNK_W; lx += 180) {
+      g.fillStyle(THEME.lamp, 0.07).fillEllipse(lx, VIEW_H + 2, 46, 14);
+      g.fillStyle(THEME.lamp, 0.9).fillRect(lx - 2, VIEW_H + 2, 4, 3);
+      for (let k = 0; k < 6; k++) g.fillStyle(0x8a93c0, 0.35).fillRect(lx + 40 + k * 18, VIEW_H + 30, 10, 2);
+    }
+
+    c.buildings.forEach((b, bi) => {
+      if (b.x > x0 + CHUNK_W || b.x + b.w + DEPTH_X < x0) return;
+      // side face (extruded to the right) and roof face (extruded up)
+      g.fillStyle(THEME.buildingSide, 1);
+      fillPoly(g, [
+          { x: b.x + b.w, y: b.y },
+          { x: b.x + b.w + DEPTH_X, y: b.y + DEPTH_Y },
+          { x: b.x + b.w + DEPTH_X, y: VIEW_H },
+          { x: b.x + b.w, y: VIEW_H },
+        ]);
+      g.fillStyle(THEME.roofTop, 1);
+      fillPoly(g, [
+          { x: b.x, y: b.y },
+          { x: b.x + DEPTH_X, y: b.y + DEPTH_Y },
+          { x: b.x + b.w + DEPTH_X, y: b.y + DEPTH_Y },
+          { x: b.x + b.w, y: b.y },
+        ]);
+      // rooftop prop on the roof face
+      const pr = this.decor(bi);
+      const px = b.x + 8 + pr.at * Math.max(0, b.w - 30);
+      const py = b.y + DEPTH_Y * 0.5;
+      if (pr.kind === 0) {
+        // water tank
+        g.fillStyle(THEME.prop, 1).fillRect(px + 2, py - 4, 2, 5).fillRect(px + 12, py - 4, 2, 5);
+        g.fillStyle(THEME.prop, 1).fillRoundedRect(px, py - 16, 16, 13, 3);
+        g.fillStyle(THEME.buildingEdge, 0.6).fillRect(px, py - 12, 16, 1.5);
+      } else if (pr.kind === 1) {
+        // antenna with warning light
+        g.lineStyle(2, THEME.prop, 1).lineBetween(px + 6, py, px + 6, py - 26);
+        g.lineStyle(1.5, THEME.prop, 1).lineBetween(px + 1, py - 16, px + 11, py - 16);
+        g.fillStyle(THEME.propLight, 0.25).fillCircle(px + 6, py - 27, 6);
+        g.fillStyle(THEME.propLight, 1).fillCircle(px + 6, py - 27, 2);
+      } else if (pr.kind === 2) {
+        // AC units
+        g.fillStyle(THEME.prop, 1).fillRect(px, py - 7, 12, 7).fillRect(px + 15, py - 7, 10, 7);
+        g.lineStyle(1, THEME.buildingEdge, 0.6).strokeCircle(px + 6, py - 3.5, 2.4);
+      }
+      // front face
+      g.fillStyle(THEME.building, 1).fillRect(b.x, b.y, b.w, b.h);
+      g.fillStyle(THEME.buildingEdge, 1).fillRect(b.x, b.y, b.w, 2.5);
+      g.fillStyle(0xffffff, 0.04).fillRect(b.x, b.y, 3, b.h);
+      // windows, with a soft glow on lit ones
+      const WR = mulberry32((c.seed + bi * 7919) >>> 0);
+      const density = 0.15 + pr.lit * 0.5;
+      for (let wy = b.y + 14; wy < VIEW_H - 10; wy += 22) {
+        for (let wx = b.x + 9; wx < b.x + b.w - 12; wx += 16) {
+          const on = WR() < density;
+          if (on) g.fillStyle(THEME.window, 0.12).fillRect(wx - 3, wy - 3, 13, 16);
+          g.fillStyle(on ? THEME.window : THEME.windowOff, on ? 0.9 : 1).fillRect(wx, wy, 7, 10);
+        }
+      }
+      // ground shading: buildings get darker toward the street (fake ambient occlusion)
+      for (let k = 0; k < 6; k++) g.fillStyle(0x000000, 0.06).fillRect(b.x, VIEW_H - 18 * (k + 1), b.w, 18 * (k + 1));
+    });
+
+    for (const s of c.spikes) {
+      if (s.x > x0 + CHUNK_W || s.x + s.w + DEPTH_X < x0) continue;
+      if (s.y < 0) {
+        // hanging hazard: billboard with depth, spikes along the bottom edge
+        const bottom = s.y + s.h;
+        g.fillStyle(0x16081c, 1);
+        fillPoly(g, [
+            { x: s.x + s.w, y: s.y },
+            { x: s.x + s.w + DEPTH_X * 0.6, y: s.y + DEPTH_Y * 0.6 },
+            { x: s.x + s.w + DEPTH_X * 0.6, y: bottom - 10 + DEPTH_Y * 0.6 },
+            { x: s.x + s.w, y: bottom - 10 },
+          ]);
+        g.fillStyle(THEME.hazardBody, 1).fillRect(s.x, s.y, s.w, s.h - 10);
+        for (let y = s.y; y < bottom - 10; y += 18) g.fillStyle(THEME.hazardStripe, 0.35).fillRect(s.x, y, s.w, 6);
+        g.fillStyle(THEME.spike, 0.18).fillRect(s.x - 4, bottom - 14, s.w + 8, 16);
+        g.fillStyle(THEME.spike, 1);
+        const teeth = Math.max(2, Math.round(s.w / 9));
+        const tw = s.w / teeth;
+        for (let k = 0; k < teeth; k++) g.fillTriangle(s.x + k * tw, bottom - 10, s.x + (k + 1) * tw, bottom - 10, s.x + (k + 0.5) * tw, bottom);
+      } else {
+        // spiked roof (with a warning glow)
+        g.fillStyle(THEME.spike, 0.15).fillRect(s.x - 2, s.y - 4, s.w + 4, s.h + 4);
+        g.fillStyle(THEME.spike, 1);
+        const teeth = Math.max(2, Math.round(s.w / 10));
+        const tw = s.w / teeth;
+        for (let k = 0; k < teeth; k++) g.fillTriangle(s.x + k * tw, s.y + s.h, s.x + (k + 1) * tw, s.y + s.h, s.x + (k + 0.5) * tw, s.y);
+      }
+    }
+
+    // endless: a dashed gate at every zone boundary
+    if (this.endless) {
+      for (let zx = Math.ceil(x0 / ZONE_W) * ZONE_W; zx < x0 + CHUNK_W; zx += ZONE_W) {
+        if (zx <= 0) continue;
+        for (let y = -120; y < VIEW_H; y += 24) g.fillStyle(0x2fe0b0, 0.3).fillRect(zx - 1.5, y, 3, 12);
+      }
+    }
+
+    // split gates and finish
+    for (const sx of c.splits) {
+      if (sx < x0 || sx > x0 + CHUNK_W) continue;
+      for (let y = -120; y < VIEW_H; y += 24) g.fillStyle(0xffffff, 0.14).fillRect(sx - 1, y, 2, 12);
+    }
+    if (c.end >= x0 && c.end <= x0 + CHUNK_W + 20) {
+      for (let y = -140, k = 0; y < VIEW_H; y += 12, k++) {
+        g.fillStyle(k % 2 ? 0xffffff : 0x0b0e1c, 1).fillRect(c.end, y, 8, 12);
+        g.fillStyle(k % 2 ? 0x0b0e1c : 0xffffff, 1).fillRect(c.end + 8, y, 8, 12);
+      }
+    }
+
+    g.generateTexture(key, CHUNK_W, CHUNK_H);
+    g.destroy();
   }
 
   // ---------------------------------------------------------------- per-frame drawing
@@ -912,6 +1081,7 @@ export class Play extends Phaser.Scene {
   /** 0 = sunset at the start line, 1 = deep night at the finish. */
   private nightness(pos: Pt): number {
     if (this.course.twist === 'blackout') return 1;
+    if (this.endless) return clamp(pos.x / (ZONE_W * ENDLESS_NIGHT_ZONES), 0, 1);
     return clamp(pos.x / this.course.end, 0, 1);
   }
 
@@ -1003,6 +1173,7 @@ export class Play extends Phaser.Scene {
       drawPickup(g, k, now, this.record.starsFound.includes(i));
     });
     this.drawEffects(g);
+    this.drawFlags(g, view);
 
     // ghosts (par in gold, your best in your own look)
     const ghostTick = this.mode === 'ready' ? 0 : tick;
@@ -1093,6 +1264,28 @@ export class Play extends Phaser.Scene {
     }
   }
 
+  /** Endless: flags in the city at your best distance and today's #1. */
+  private drawFlags(g: Phaser.GameObjects.Graphics, view: Phaser.Geom.Rectangle): void {
+    this.bestTag.setVisible(false);
+    if (!this.endless) return;
+    const flags: { x: number; color: number; label: string | null }[] = [];
+    const lead = this.endlessServer?.top[0];
+    if (lead && lead.username !== this.endlessServer?.username) flags.push({ x: lead.score * 10 + 60, color: 0xff6ec7, label: null });
+    if (this.record.bestMaxX > 0) flags.push({ x: this.record.bestMaxX, color: 0xffd84a, label: `YOUR BEST · ${metres(this.record.bestMaxX)} m` });
+    for (const f of flags) {
+      if (f.x < view.x - 40 || f.x > view.right + 40) continue;
+      const top = -90;
+      g.lineStyle(3, f.color, 0.9).lineBetween(f.x, VIEW_H, f.x, top);
+      g.fillStyle(f.color, 0.12).fillRect(f.x - 10, top, 20, VIEW_H - top);
+      g.fillStyle(f.color, 1).fillTriangle(f.x, top, f.x + 34, top + 11, f.x, top + 22);
+      if (f.label) {
+        const sx = (f.x - view.x) * this.zoom;
+        const sy = Math.max(132, (top - view.y) * this.zoom - 6); // stay below the HUD band
+        this.bestTag.setText(f.label).setPosition(sx, sy).setVisible(this.mode !== 'ready');
+      }
+    }
+  }
+
   private ghostAt(path: Pt[], tick: number, alpha: number): Pt | null {
     if (path.length === 0) return null;
     const i = Math.min(path.length - 1, Math.max(0, tick));
@@ -1177,8 +1370,15 @@ export class Play extends Phaser.Scene {
     g.fillRect(0, 0, w, 110);
 
     // timer / attempts / section
-    this.timerText.setText(fmt(this.mode === 'ready' ? 0 : p.tick));
-    this.attemptText.setText(
+    const e = this.endless;
+    this.timerText.setText(e ? `${metres(this.mode === 'ready' ? 0 : Math.max(pos.x, p.maxX))} m` : fmt(this.mode === 'ready' ? 0 : p.tick));
+    if (e)
+      this.attemptText.setText(
+        `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
+          (this.record.bestMaxX > 0 ? `  ·  best ${metres(this.record.bestMaxX)} m` : '') +
+          (this.mode === 'run' ? `  ·  ${fmt(p.tick)}s` : ''),
+      );
+    else this.attemptText.setText(
       `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
         (this.record.bestScore !== null ? `  ·  best ${fmt(this.record.bestScore)}` : '') +
         (this.daily.parTicks > 0 ? `  ·  ${this.target.kind === 'level' ? 'creator' : 'par'} ${fmt(this.daily.parTicks)}` : ''),
@@ -1187,6 +1387,9 @@ export class Play extends Phaser.Scene {
     if (tg.kind === 'daily') {
       const lvl = sectionIndexAt(c, Math.max(0, pos.x));
       this.sectionText.setText(`Level ${lvl + 1} · ${sectionAt(c, Math.max(0, pos.x))}${c.twist !== 'calm' ? `\n${TWIST_INFO[c.twist].title}` : ''}`);
+    } else if (tg.kind === 'endless') {
+      const z = zoneOf(Math.max(0, pos.x));
+      this.sectionText.setText(`Endless · Zone ${z + 1}\n${zoneName(z)}`);
     } else if (tg.kind === 'level') this.sectionText.setText(`${tg.info.name}\nby u/${tg.info.creator}`);
     else this.sectionText.setText('Test run');
     this.sectionText.setAlign('right');
@@ -1197,7 +1400,8 @@ export class Play extends Phaser.Scene {
     const bx = pad;
     const bw = w - pad * 2;
     const by = pad;
-    const X = (x: number): number => bx + clamp(x / c.end, 0, 1) * bw;
+    const zone0 = e ? zoneOf(Math.max(0, pos.x)) * ZONE_W : 0;
+    const X = (x: number): number => bx + clamp(e ? (x - zone0) / ZONE_W : x / c.end, 0, 1) * bw;
     g.fillStyle(0xffffff, 0.12).fillRoundedRect(bx, by, bw, 6, 3);
     for (const s of c.sections.slice(1)) g.fillStyle(0xffffff, 0.25).fillRect(bx + s.from * bw, by - 2, 1, 10);
     const grave = this.server?.graveyard ?? [];
@@ -1205,8 +1409,8 @@ export class Play extends Phaser.Scene {
       const max = Math.max(...grave.map((b) => b.n));
       for (const b of grave) g.fillStyle(0xff5a5f, 0.15 + 0.6 * (b.n / max)).fillRect(X(b.x), by - 3, Math.max(2, X(b.x + 100) - X(b.x)), 12);
     } else for (const d of this.daily.noisy.deaths) g.fillStyle(0xff5a5f, 0.12).fillRect(X(d) - 1, by - 3, 2, 12);
-    for (const d of this.record.deaths.slice(-60)) g.fillStyle(0xff3355, 0.9).fillRect(X(d) - 1, by - 4, 2, 14);
-    if (this.record.bestMaxX > 0)
+    for (const d of this.record.deaths.slice(-60)) if (!e || (d >= zone0 && d < zone0 + ZONE_W)) g.fillStyle(0xff3355, 0.9).fillRect(X(d) - 1, by - 4, 2, 14);
+    if (this.record.bestMaxX > 0 && (!e || (this.record.bestMaxX >= zone0 && this.record.bestMaxX < zone0 + ZONE_W)))
       g.fillStyle(THEME.ghostBest, 1).fillTriangle(X(this.record.bestMaxX), by + 9, X(this.record.bestMaxX) - 5, by + 16, X(this.record.bestMaxX) + 5, by + 16);
     const parPt = this.ghostAt(this.parPath, this.mode === 'ready' ? 0 : p.tick, 0);
     if (parPt) g.fillStyle(THEME.ghostPar, 1).fillCircle(X(parPt.x), by + 3, 4);
@@ -1240,6 +1444,13 @@ export class Play extends Phaser.Scene {
     if (tg.kind === 'daily') {
       this.twistText.setText(`TODAY'S TWIST · ${tw.title.toUpperCase()}`).setBackgroundColor(`#${tw.color.toString(16).padStart(6, '0')}`);
       this.twistBlurb.setText(tw.blurb);
+    } else if (tg.kind === 'endless') {
+      this.twistText.setText('ENDLESS · HOW FAR CAN YOU GO?').setBackgroundColor('#2fe0b0');
+      this.twistBlurb.setText(
+        this.record.bestMaxX > 0
+          ? `Your best today: ${metres(this.record.bestMaxX)} m. Same city for everyone, new one every day.`
+          : 'The city never ends. It just gets meaner. Same city for everyone today.',
+      );
     } else if (tg.kind === 'level') {
       const st = tg.info.stats;
       this.twistText.setText(`COMMUNITY LEVEL · ${tg.info.name.toUpperCase()}`).setBackgroundColor('#ffd84a');
@@ -1259,8 +1470,9 @@ export class Play extends Phaser.Scene {
     const ended = this.mode === 'dead' || this.mode === 'won';
     this.swingerBtn.setVisible(menu);
     this.howBtn.setVisible(menu);
-    this.leaderBtn.setVisible(tg.kind === 'daily' ? menu : tg.kind === 'level' && (menu || ended));
+    this.leaderBtn.setVisible(tg.kind === 'daily' ? menu : (tg.kind === 'level' || tg.kind === 'endless') && (menu || ended));
     this.levelsBtn.setVisible(menu || (ended && tg.kind !== 'daily'));
+    this.endlessBtn.setVisible(menu && tg.kind === 'daily');
     this.layoutButtons();
     const sv = this.server;
     const lead = sv?.top[0];
@@ -1276,6 +1488,16 @@ export class Play extends Phaser.Scene {
           : '',
       )
       .setVisible(this.mode === 'ready' && !!sv && tg.kind === 'daily');
+    const es = this.endlessServer;
+    if (tg.kind === 'endless' && es && this.mode === 'ready') {
+      const lead = es.top[0];
+      this.serverText
+        .setText(
+          (lead ? `#1 today: ${lead.username} · ${lead.score} m` : 'No one is on the board yet. Be first!') +
+            `\n${es.players} ${es.players === 1 ? 'player' : 'players'}${es.me.rank ? ` · you're #${es.me.rank}` : ''}`,
+        )
+        .setVisible(true);
+    }
 
     // messages
     this.hintText.setVisible(false);
@@ -1283,6 +1505,15 @@ export class Play extends Phaser.Scene {
       this.msg.setText('Hold to grab').setVisible(true);
       this.msg2
         .setText(`Let go to fly.\n${w > 700 ? 'Space · ← high hook · → far hook' : 'left edge: high hook · right edge: far hook'}`)
+        .setVisible(true);
+    } else if (this.mode === 'dead' && e) {
+      const m = metres(p.maxX);
+      const best = metres(this.record.bestMaxX);
+      const z = zoneOf(p.x);
+      this.msg.setText(`${m} m`).setVisible(true);
+      const cause = { fell: 'fell into the street', spiked: 'hit spikes', wall: 'hit a wall', hit: `hit a moving hazard`, crushed: 'flattened by a billboard', timeout: 'ran out of time' }[p.dead ?? 'fell'];
+      this.msg2
+        .setText(`${cause} in Zone ${z + 1} · ${zoneName(z)}\n${m >= best ? 'new best today!' : `best ${best} m`}\n${this.rankLine()}tap to go again`)
         .setVisible(true);
     } else if (this.mode === 'dead') {
       const pct = Math.round((p.maxX / c.end) * 100);
@@ -1314,7 +1545,8 @@ export class Play extends Phaser.Scene {
   private rankLine(): string {
     const tg = this.target;
     if (tg.kind === 'test') return '';
-    const user = tg.kind === 'level' ? tg.info.username : this.server ? this.server.username : undefined;
+    const user =
+      tg.kind === 'level' ? tg.info.username : tg.kind === 'endless' ? this.endlessServer?.username : this.server ? this.server.username : undefined;
     if (user === undefined) return '';
     if (!user) return 'log in to Reddit to get ranked · ';
     const r = this.lastRun;
@@ -1335,10 +1567,18 @@ export class Play extends Phaser.Scene {
       this.popText.setText(k.kind === 'star' ? `★ −0.5s` : 'BOOST!').setColor(k.kind === 'star' ? THEME.gold : THEME.good);
       this.popAt = now;
     }
-    const lvl = sectionIndexAt(c, Math.max(0, p.x));
+    const lvl = this.endless ? zoneOf(Math.max(0, p.x)) : sectionIndexAt(c, Math.max(0, p.x));
     if (lvl > this.level) {
       this.level = lvl;
       this.bannerAt = now;
+    }
+    // endless: passing your best distance today is worth a celebration
+    if (this.endless && !this.passedBest && this.record.bestMaxX > 400 && p.x > this.record.bestMaxX) {
+      this.passedBest = true;
+      this.popText.setText('NEW BEST!').setColor(THEME.gold);
+      this.popAt = now;
+      for (let k = 0; k < 4; k++)
+        this.effects.push({ kind: 'firework', x: p.x + 140 + k * 80, y: -30 - (k % 2) * 90, start: now + k * 200, color: [0xffd84a, 0x2fe0b0, 0xff6ec7, 0x7c4dff][k]! });
     }
     c.events.forEach((e, i) => {
       if (this.fired.has(i) || p.x < e.x) return;
@@ -1387,8 +1627,10 @@ export class Play extends Phaser.Scene {
     const s = this.course.sections[this.level];
     const a = t < 0.15 ? t / 0.15 : t > 0.75 ? (1 - t) / 0.25 : 1;
     const slide = (1 - Math.min(1, t / 0.15)) * 40;
-    this.bannerSmall.setText(`LEVEL ${this.level + 1} OF ${this.course.sections.length}`).setAlpha(a).setX(this.scale.width / 2 + slide);
-    this.bannerBig.setText((s?.name ?? '').toUpperCase()).setAlpha(a).setX(this.scale.width / 2 - slide);
+    const small = this.endless ? `ZONE ${this.level + 1} · ${(this.level * ZONE_W) / 10} m` : `LEVEL ${this.level + 1} OF ${this.course.sections.length}`;
+    const big = this.endless ? zoneName(this.level) : (s?.name ?? '');
+    this.bannerSmall.setText(small).setAlpha(a).setX(this.scale.width / 2 + slide);
+    this.bannerBig.setText(big.toUpperCase()).setAlpha(a).setX(this.scale.width / 2 - slide);
   }
 
   /** Level map: six levels as nodes on a path, with cleared state and stars found. */

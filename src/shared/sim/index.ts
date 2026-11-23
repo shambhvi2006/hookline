@@ -6,7 +6,7 @@ export { newPlayer, step, hookOptions, hookX, STAR_RADIUS, BOOST_RADIUS, STAR_BO
 export { moverPos, moverDistance, fanAngle, dropRect, MOVER_RADIUS } from './movers.ts';
 export { InputRecorder, isValidLog, replay, replayCourse, toResult, trace } from './replay.ts';
 export { botHold, runBot } from './bot.ts';
-export { solve, wantsGrab, wantsRelease } from './solver.ts';
+export { solve, solveFrom, wantsGrab, wantsRelease } from './solver.ts';
 export type { SolveResult } from './solver.ts';
 export { generateCourse, TWISTS } from './generator.ts';
 export type { GeneratedCourse } from './generator.ts';
@@ -14,3 +14,4 @@ export { dailyCourse, twistFor, noisyStats, runNoisyBot, MIN_FINISH_RATE, MAX_FI
 export type { DailyCourse, NoisyStats } from './daily.ts';
 export { GRID, LEVEL_MIN_END, LEVEL_MAX_END, LEVEL_TOP, LEVEL_BOTTOM, LEVEL_LIMITS, NAME_MIN, NAME_MAX, THING_KINDS, cleanName, levelCourse, levelKey, parseLevel, starterLevel } from './level.ts';
 export type { Level, LevelHook, LevelRoof, LevelSpike, LevelThing, ThingKind } from './level.ts';
+export { Endless, ENDLESS_MAX_TICKS, ZONE_W, ZONE_NAMES, endlessSeed, metres, runEndless, traceEndless, zoneClearance, zoneName, zoneOf } from './endless.ts';

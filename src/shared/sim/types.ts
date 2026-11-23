@@ -53,6 +53,8 @@ export type Course = {
   winds: readonly Wind[];
   drops: readonly Drop[];
   events: readonly VisualEvent[];
+  /** Time limit in ticks (default MAX_TICKS). Endless runs get longer. */
+  maxTicks?: number;
 };
 
 export type DeathCause = 'fell' | 'spiked' | 'wall' | 'hit' | 'crushed' | 'timeout';

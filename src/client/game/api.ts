@@ -1,4 +1,6 @@
 import type {
+  EndlessResponse,
+  EndlessRunResponse,
   LeaderboardResponse,
   LevelListResponse,
   LevelResponse,
@@ -44,6 +46,15 @@ export const postLook = (look: Look): Promise<LookResponse | null> =>
   call<LookResponse>('/api/look', 'look', { method: 'POST', body: JSON.stringify({ look }) });
 
 export const fetchLook = (): Promise<LookResponse | null> => call<LookResponse>('/api/look', 'look');
+
+// ---------------------------------------------------------------- endless
+
+export const fetchEndless = (): Promise<EndlessResponse | null> => call<EndlessResponse>('/api/endless', 'endless');
+
+export const postEndlessRun = (day: string, log: InputLog): Promise<EndlessRunResponse | null> =>
+  call<EndlessRunResponse>('/api/endless/run', 'endlessRun', { method: 'POST', body: JSON.stringify({ day, log }) });
+
+export const fetchEndlessBoard = (): Promise<LeaderboardResponse | null> => call<LeaderboardResponse>('/api/endless/leaderboard', 'leaderboard');
 
 // ---------------------------------------------------------------- community levels
 

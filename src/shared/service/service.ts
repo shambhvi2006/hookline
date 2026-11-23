@@ -212,6 +212,7 @@ export const readBoard = async (
   boardKey: string,
   bestKey: (user: string) => string,
   limit = 50,
+  parse: (s: string | undefined | null) => BestRun | null = parseBest,
 ): Promise<{ rows: LeaderboardRow[]; me: LeaderboardRow | null; players: number }> => {
   const raw = await kv.zRange(boardKey, 0, limit - 1);
   const bests = await kv.mGet(raw.map((m) => bestKey(m.member)));
@@ -220,7 +221,7 @@ export const readBoard = async (
     rank: i + 1,
     username: m.member,
     score: m.score,
-    stars: parseBest(bests[i])?.stars ?? 0,
+    stars: parse(bests[i])?.stars ?? 0,
     look: looks[i] ?? null,
   }));
   let me: LeaderboardRow | null = null;
@@ -228,7 +229,7 @@ export const readBoard = async (
     me = rows.find((r) => r.username === user) ?? null;
     if (!me) {
       const [r, best, look] = await Promise.all([kv.zRank(boardKey, user), kv.get(bestKey(user)), kv.get(K.look(user))]);
-      const b = parseBest(best);
+      const b = parse(best);
       if (r !== undefined && b) me = { rank: r + 1, username: user, score: b.score, stars: b.stars, look: parseLook(parseJson(look)) };
     }
   }

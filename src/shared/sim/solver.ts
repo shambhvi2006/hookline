@@ -20,7 +20,7 @@ const MAX_FREE_TICKS = 600; // stuck on a roof with nothing to grab
 
 type Branch = { choice: Choice; hook: number; wait: number; release: number };
 
-const clonePlayer = (p: PlayerState): PlayerState => ({ ...p, splitTicks: [...p.splitTicks] });
+const clonePlayer = (p: PlayerState): PlayerState => ({ ...p, splitTicks: [...p.splitTicks], picked: [...p.picked], dropTicks: [...p.dropTicks] });
 
 /** Whether the prototype policy wants to grab now (only called while not attached). */
 export const wantsGrab = (course: Course, p: PlayerState): boolean => {
@@ -46,8 +46,13 @@ export const wantsRelease = (course: Course, p: PlayerState, angle: number): boo
 
 class LogBuilder {
   events: InputLog = [];
-  private hold = false;
-  private choice: Choice = 'auto';
+  private hold: boolean;
+  private choice: Choice;
+
+  constructor(prev: Input = { hold: false, choice: 'auto' }) {
+    this.hold = prev.hold;
+    this.choice = prev.choice;
+  }
 
   push(tick: number, input: Input): void {
     if (input.hold === this.hold && (!input.hold || input.choice === this.choice)) return;
@@ -68,9 +73,21 @@ class LogBuilder {
 export type SolveResult = { solved: boolean; log: InputLog; result: RunResult; stepsUsed: number };
 
 export const solve = (course: Course, budget = 400_000): SolveResult => {
-  const log = new LogBuilder();
+  const r = solveFrom(course, newPlayer(course), { hold: false, choice: 'auto' }, budget);
+  return { solved: r.solved, log: r.log, result: r.result, stepsUsed: r.stepsUsed };
+};
+
+export type SolveFromResult = SolveResult & { end: PlayerState | null };
+
+/**
+ * Same search, started from any state (endless mode continues the par line stretch by
+ * stretch). `prev` is the input in effect before start.tick + 1; the returned log holds
+ * only the new events. If the start state is swinging, the first choice is when to let go.
+ */
+export const solveFrom = (course: Course, start0: PlayerState, prev: Input, budget = 400_000): SolveFromResult => {
+  const log = new LogBuilder(prev);
   let steps = 0;
-  let best: PlayerState = newPlayer(course);
+  let best: PlayerState = clonePlayer(start0);
 
   const advance = (p: PlayerState, input: Input): void => {
     log.push(p.tick + 1, input);
@@ -135,11 +152,31 @@ export const solve = (course: Course, budget = 400_000): SolveResult => {
     return null;
   };
 
-  const start = newPlayer(course);
+  /** Started mid-swing: try each release angle, then carry on as usual. */
+  const fromSwing = (p0: PlayerState): PlayerState | null => {
+    for (const release of RELEASE_ANGLES) {
+      if (steps > budget) return null;
+      const mark = log.mark();
+      const p = clonePlayer(p0);
+      while (!p.dead && !p.finished && p.hook !== -1 && !wantsRelease(course, p, release)) advance(p, { hold: true, choice: prev.choice });
+      if (p.finished) return p;
+      if (!p.dead && p.hook !== -1) advance(p, { hold: false, choice: prev.choice });
+      if (p.finished) return p;
+      if (!p.dead && flyToDecision(p)) {
+        const done = search(p);
+        if (done) return done;
+      } else if (p.finished) return p;
+      log.reset(mark);
+    }
+    return null;
+  };
+
+  const start = clonePlayer(start0);
   let done: PlayerState | null = null;
-  if (flyToDecision(start)) done = search(start);
+  if (start.hook !== -1 && prev.hold) done = fromSwing(start);
+  else if (flyToDecision(start)) done = search(start);
   else if (start.finished) done = start;
 
-  if (done) return { solved: true, log: log.events, result: toResult(course, done), stepsUsed: steps };
-  return { solved: false, log: [], result: toResult(course, best), stepsUsed: steps };
+  if (done) return { solved: true, log: log.events, result: toResult(course, done), stepsUsed: steps, end: done };
+  return { solved: false, log: [], result: toResult(course, best), stepsUsed: steps, end: null };
 };

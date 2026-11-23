@@ -56,6 +56,32 @@ export type LeaderboardResponse = {
   players: number;
   /** set for a community level's board */
   level?: { id: string; name: string; creator: string };
+  /** endless board: `score` is metres (higher is better) */
+  endless?: boolean;
+};
+
+// ---------------------------------------------------------------- endless
+
+/** Endless ghosts and bests use BestRun with `score` = metres. */
+export type EndlessResponse = {
+  type: 'endless';
+  day: string;
+  seed: number;
+  username: string | null;
+  me: { best: BestRun | null; rank: number | null };
+  /** farthest today, with logs for ghosts */
+  top: Ghost[];
+  players: number;
+};
+
+export type EndlessRunResponse = {
+  type: 'endlessRun';
+  /** what the server got when it replayed your inputs */
+  metres: number;
+  newBest: boolean;
+  best: number | null;
+  rank: number | null;
+  players: number;
 };
 
 export type LookResponse = { type: 'look'; look: Look | null };
