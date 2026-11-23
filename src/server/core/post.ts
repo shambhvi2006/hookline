@@ -1,10 +1,29 @@
 import { reddit } from '@devvit/web/server';
+import type { RedditOps } from '../../shared/service/daily-post';
 import type { PostLevel } from '../../shared/service/levels';
 
-export const createPost = async () => {
-  return await reddit.submitCustomPost({
-    title: "Hookline · swing through today's course",
-  });
+type T3 = `t3_${string}`;
+const asT3 = (id: string): T3 => (id.startsWith('t3_') ? (id as T3) : `t3_${id}`);
+
+/** Reddit calls for the daily post (runDailyPost keeps the logic testable). */
+export const dailyOps: RedditOps = {
+  submit: async ({ title, postData, text }) => {
+    const post = await reddit.submitCustomPost({ title, postData, textFallback: { text } });
+    return { postId: post.id, url: post.url };
+  },
+  comment: async (postId, text) => {
+    await reddit.submitComment({ id: asT3(postId), text, runAs: 'APP' });
+  },
+  pin: async (postId, previous) => {
+    if (previous) {
+      try {
+        await (await reddit.getPostById(asT3(previous))).unsticky();
+      } catch (e) {
+        console.error('unpin previous daily post failed', e);
+      }
+    }
+    await (await reddit.getPostById(asT3(postId))).sticky(1);
+  },
 };
 
 /** Each community level is its own post: the title is the level name, postData says which level. */

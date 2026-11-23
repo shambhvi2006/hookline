@@ -1,4 +1,5 @@
 import type {
+  SplashResponse,
   EndlessResponse,
   EndlessRunResponse,
   LeaderboardResponse,
@@ -34,6 +35,8 @@ const call = async <T extends { type: string }>(path: string, type: T['type'], i
     clearTimeout(timer);
   }
 };
+
+export const fetchSplash = (): Promise<SplashResponse | null> => call<SplashResponse>('/api/splash', 'splash');
 
 export const fetchToday = (): Promise<TodayResponse | null> => call<TodayResponse>('/api/today', 'today');
 

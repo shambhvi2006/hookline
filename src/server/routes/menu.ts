@@ -1,42 +1,18 @@
 import { Hono } from 'hono';
 import type { UiResponse } from '@devvit/web/shared';
-import { context } from '@devvit/web/server';
-import { createPost } from '../core/post';
+import { runDailyPost } from '../../shared/service/daily-post';
+import { dailyOps } from '../core/post';
+import { redisKV } from '../core/redisKV';
 
 export const menu = new Hono();
 
+/** Mods can post today's course by hand (e.g. right after installing); never posts twice a day. */
 menu.post('/post-create', async (c) => {
   try {
-    const post = await createPost();
-
-    return c.json<UiResponse>(
-      {
-        navigateTo: `https://reddit.com/r/${context.subredditName}/comments/${post.id}`,
-      },
-      200
-    );
+    const r = await runDailyPost(redisKV, new Date(), dailyOps);
+    return c.json<UiResponse>(r.url ? { navigateTo: r.url } : { showToast: r.created ? "Posted today's course" : "Today's post already exists" }, 200);
   } catch (error) {
     console.error(`Error creating post: ${error}`);
-    return c.json<UiResponse>(
-      {
-        showToast: 'Failed to create post',
-      },
-      400
-    );
+    return c.json<UiResponse>({ showToast: "Couldn't create today's post" }, 400);
   }
-});
-
-menu.post('/example-form', async (c) => {
-  return c.json<UiResponse>(
-    {
-      showForm: {
-        name: 'exampleForm',
-        form: {
-          title: 'Example form',
-          fields: [{ name: 'message', label: 'Message', type: 'string' }],
-        },
-      },
-    },
-    200
-  );
 });

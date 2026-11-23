@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Context as HonoContext } from 'hono';
 import { context } from '@devvit/web/server';
 import type {
+  SplashResponse,
   EndlessResponse,
   EndlessRunResponse,
   ErrorResponse,
@@ -17,6 +18,7 @@ import type {
 import { RunRejected, getLeaderboard, getLook, getToday, saveLook, submitRun } from '../../shared/service/service';
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
 import { getEndless, getEndlessBoard, submitEndlessRun } from '../../shared/service/endless';
+import { getSplash } from '../../shared/service/daily-post';
 import { postLevel } from '../core/post';
 import { redisKV } from '../core/redisKV';
 
@@ -161,5 +163,15 @@ api.get('/endless/leaderboard', async (c) => {
     return c.json<LeaderboardResponse>(await getEndlessBoard(redisKV, currentUser(), new Date()));
   } catch (e) {
     return rejected(c, e, 'load endless board');
+  }
+});
+
+// ---------------------------------------------------------------- feed card
+
+api.get('/splash', async (c) => {
+  try {
+    return c.json<SplashResponse>(await getSplash(redisKV, currentUser(), new Date()));
+  } catch (e) {
+    return rejected(c, e, 'load splash');
   }
 });

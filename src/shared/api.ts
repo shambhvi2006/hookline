@@ -130,3 +130,23 @@ export type LevelRunResponse = {
   players: number;
   stats: LevelStats;
 };
+
+// ---------------------------------------------------------------- feed card + daily post
+
+export type SplashResponse = {
+  type: 'splash';
+  day: string;
+  twist: Twist;
+  players: number;
+  /** today's fastest (score in ticks) */
+  leader: { username: string; score: number } | null;
+  /** today's farthest in endless (metres) */
+  endlessLeader: { username: string; metres: number } | null;
+  /** the level that has killed the most players today */
+  deadliest: { level: number; name: string; deaths: number } | null;
+  /** null when logged out */
+  me: { streak: number; rank: number | null } | null;
+};
+
+/** postData of a daily post (community level posts carry `levelId` instead). */
+export type DailyPostData = { kind: 'daily'; day: string };
