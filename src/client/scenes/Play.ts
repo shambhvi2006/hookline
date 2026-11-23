@@ -5,6 +5,7 @@ import {
   MAX_SPEED,
   VIEW_H,
   dailyCourse,
+  levelCourse,
   hookOptions,
   hookX,
   mulberry32,
@@ -19,9 +20,11 @@ import {
 import type { Choice, Course, DailyCourse, PlayerState } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
-import { hasSeenHowTo, loadDay, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
-import { fetchToday, postRun } from '../game/api';
-import type { RunResponse, TodayResponse } from '../../shared/api';
+import { emptyDay, hasSeenHowTo, loadDay, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
+import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
+import type { PlayTarget } from '../game/levelStore';
+import { fetchToday, postLevelRun, postRun } from '../game/api';
+import type { TodayResponse } from '../../shared/api';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
@@ -160,7 +163,10 @@ export class Play extends Phaser.Scene {
   private server: TodayResponse | null = null;
   private others: OtherGhost[] = [];
   private runId = 0;
-  private lastRun: { id: number; res: RunResponse | null; pending: boolean } | null = null;
+  private lastRun: { id: number; res: { rank: number | null; players: number } | null; pending: boolean } | null = null;
+  private target: PlayTarget = { kind: 'daily' };
+  private recordKey: string | null = null;
+  private levelsBtn!: Phaser.GameObjects.Text;
   private hideArt = false;
   private splitUntil = 0;
   private starText!: Phaser.GameObjects.Text;
@@ -186,19 +192,39 @@ export class Play extends Phaser.Scene {
     super('Play');
   }
 
-  create(): void {
+  create(data?: { target?: PlayTarget }): void {
     this.live = false;
+    if (data?.target) setTarget(data.target);
+    this.target = getTarget();
     if (!hasSeenHowTo()) {
       this.scene.start('HowTo');
       return;
     }
-    this.daily = getDaily(this.day);
+    const boot = takeBootLevel();
+    if (boot) {
+      this.scene.start('Levels', { openId: boot });
+      return;
+    }
+    const tg = this.target;
+    const noisy = { finishRate: 0, deaths: [] };
+    if (tg.kind === 'level') {
+      const course = levelCourse(tg.info.level, tg.info.name);
+      this.daily = { course, parLog: tg.info.clearLog, parTicks: tg.info.clearTicks, noisy, attempt: 0 };
+      this.recordKey = `level-${tg.info.id}`;
+    } else if (tg.kind === 'test') {
+      this.daily = { course: levelCourse(tg.level, 'Test run'), parLog: [], parTicks: 0, noisy, attempt: 0 };
+      this.recordKey = null;
+    } else {
+      this.daily = getDaily(this.day);
+      this.recordKey = this.day;
+    }
     this.course = this.daily.course;
-    this.record = loadDay(this.day);
+    this.record = this.recordKey ? loadDay(this.recordKey) : emptyDay();
     this.look = loadLook();
     this.totalAttempts = loadTotalAttempts();
-    this.parPath = trace(this.course, this.daily.parLog);
-    this.parSplits = replayCourse(this.course, this.daily.parLog).splitTicks;
+    const hasPar = this.daily.parLog.length > 0;
+    this.parPath = hasPar ? trace(this.course, this.daily.parLog) : [];
+    this.parSplits = hasPar ? replayCourse(this.course, this.daily.parLog).splitTicks : [];
     this.rebuildBestPath();
     this.pointers.clear();
     this.keys.clear();
@@ -232,7 +258,7 @@ export class Play extends Phaser.Scene {
     this.attemptText = text(13, THEME.hudMuted, '600');
     this.sectionText = text(15, THEME.hud).setOrigin(1, 0);
     this.msg = text(30, THEME.hud, '800').setOrigin(0.5);
-    this.msg2 = text(16, THEME.hudMuted, '600').setOrigin(0.5).setAlign('center');
+    this.msg2 = text(16, THEME.hudMuted, '600').setOrigin(0.5, 0).setAlign('center');
     this.splitText = text(22, THEME.good, '800').setOrigin(0.5);
     this.zoneLeft = text(13, THEME.hudMuted, '700').setOrigin(0, 1).setText('◀ HIGH');
     this.zoneRight = text(13, THEME.hudMuted, '700').setOrigin(1, 1).setText('FAR ▶');
@@ -266,7 +292,20 @@ export class Play extends Phaser.Scene {
       .setBackgroundColor('#2a2f6a')
       .setInteractive({ useHandCursor: true });
     this.leaderBtn.on('pointerup', () => {
-      if (this.mode !== 'run') this.scene.start('Leaderboard');
+      if (this.mode === 'run') return;
+      const tg = this.target;
+      if (tg.kind === 'level') this.scene.start('Leaderboard', { levelId: tg.info.id });
+      else if (tg.kind === 'daily') this.scene.start('Leaderboard');
+    });
+    this.levelsBtn = text(16, '#0b0e1c', '800')
+      .setOrigin(0.5)
+      .setText(this.target.kind === 'daily' ? '⚑  Levels' : this.target.kind === 'test' ? '◀  Back to builder' : '◀  All levels')
+      .setPadding(18, 13, 18, 13)
+      .setBackgroundColor('#ffd84a')
+      .setInteractive({ useHandCursor: true });
+    this.levelsBtn.on('pointerup', () => {
+      if (this.mode === 'run') return;
+      this.scene.start(this.target.kind === 'test' ? 'Builder' : 'Levels');
     });
     this.serverText = text(13, THEME.hud, '700').setOrigin(0.5, 0).setAlign('center');
     this.tagTexts = [0, 1].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
@@ -295,6 +334,7 @@ export class Play extends Phaser.Scene {
       this.swingerBtn,
       this.howBtn,
       this.leaderBtn,
+      this.levelsBtn,
       this.serverText,
       ...this.tagTexts,
       this.starText,
@@ -336,6 +376,25 @@ export class Play extends Phaser.Scene {
 
   /** Loads today's shared data in the background. The game never waits for it. */
   private async loadServer(): Promise<void> {
+    const tg = this.target;
+    if (tg.kind === 'test') return;
+    if (tg.kind === 'level') {
+      const info = tg.info;
+      this.others = info.top
+        .filter((g) => g.username !== info.username)
+        .slice(0, 2)
+        .map((g) => ({ username: g.username, rank: g.rank, look: g.look, path: trace(this.course, g.log) }));
+      const best = info.me.best;
+      if (best && (this.record.bestScore === null || best.score < this.record.bestScore)) {
+        this.record.bestScore = best.score;
+        this.record.bestTicks = best.ticks;
+        this.record.bestLog = best.log;
+        this.record.bestMaxX = this.course.end;
+        this.rebuildBestPath();
+        this.saveRecord();
+      }
+      return;
+    }
     const t = await fetchToday();
     if (!t || !this.live) return;
     if (t.day !== this.day) {
@@ -356,12 +415,35 @@ export class Play extends Phaser.Scene {
       this.record.bestLog = best.log;
       this.record.bestMaxX = this.course.end;
       this.rebuildBestPath();
-      saveDay(this.day, this.record);
+      this.saveRecord();
     }
     saveServerProgress(t.me.bestRankEver, t.me.streak);
   }
 
+  private saveRecord(): void {
+    if (this.recordKey) saveDay(this.recordKey, this.record);
+  }
+
   private submit(): void {
+    const tg = this.target;
+    if (tg.kind === 'test') {
+      if (this.p.finished) recordClear(tg.level, [...this.recorder.log], this.p.tick);
+      return;
+    }
+    if (tg.kind === 'level') {
+      if (!tg.info.username) return;
+      const id = ++this.runId;
+      this.lastRun = { id, res: null, pending: true };
+      void postLevelRun(tg.info.id, [...this.recorder.log]).then((res) => {
+        if (this.lastRun?.id !== id) return;
+        this.lastRun = { id, res, pending: false };
+        if (res) {
+          tg.info.stats = res.stats;
+          tg.info.me.rank = res.rank ?? tg.info.me.rank;
+        }
+      });
+      return;
+    }
     const t = this.server;
     if (!t?.username) return;
     const id = ++this.runId;
@@ -473,7 +555,7 @@ export class Play extends Phaser.Scene {
     this.record.attempts++;
     this.totalAttempts++;
     saveTotalAttempts(this.totalAttempts);
-    recordRun(this.day, p.finished);
+    if (this.target.kind !== 'test') recordRun(this.day, p.finished);
     for (const i of p.picked)
       if (this.course.pickups[i]?.kind === 'star' && !this.record.starsFound.includes(i)) this.record.starsFound.push(i);
     if (p.finished) {
@@ -493,7 +575,7 @@ export class Play extends Phaser.Scene {
       this.record.deaths.push(Math.round(p.x));
       this.record.bestMaxX = Math.max(this.record.bestMaxX, p.maxX);
     }
-    saveDay(this.day, this.record);
+    this.saveRecord();
     this.submit();
   }
 
@@ -605,27 +687,10 @@ export class Play extends Phaser.Scene {
     this.attemptText.setPosition(pad, pad + 52);
     this.sectionText.setPosition(w - pad, pad + 22);
     this.msg.setPosition(w / 2, h * 0.48);
-    this.msg2.setPosition(w / 2, h * 0.48 + 46);
+    this.msg2.setPosition(w / 2, h * 0.48 + 26);
     this.splitText.setPosition(w / 2, h * 0.2);
     this.zoneLeft.setPosition(pad, h - pad);
     this.zoneRight.setPosition(w - pad, h - pad);
-    // start-screen buttons: one row if they fit, otherwise two
-    const gap = 8;
-    const btns = [this.swingerBtn, this.howBtn, this.leaderBtn];
-    const rowW = btns.reduce((a, b) => a + b.width, 0) + gap * 2;
-    const by0 = h * 0.48 + 100;
-    if (rowW < w - 24) {
-      let x = w / 2 - rowW / 2;
-      for (const b of btns) {
-        b.setPosition(x + b.width / 2, by0);
-        x += b.width + gap;
-      }
-    } else {
-      const r1 = this.swingerBtn.width + gap + this.howBtn.width;
-      this.swingerBtn.setPosition(w / 2 - r1 / 2 + this.swingerBtn.width / 2, by0);
-      this.howBtn.setPosition(w / 2 + r1 / 2 - this.howBtn.width / 2, by0);
-      this.leaderBtn.setPosition(w / 2, by0 + 52);
-    }
     this.serverText.setPosition(w / 2, h * 0.14 + 58).setWordWrapWidth(w - 40);
     this.msg2.setWordWrapWidth(w - pad * 4);
     this.starText.setPosition(pad, pad + 70);
@@ -636,6 +701,31 @@ export class Play extends Phaser.Scene {
     this.bannerBig.setFontSize(Math.min(w, h) < 420 ? 28 : 36);
     const big = Math.min(w, h) < 420 ? 26 : 32;
     this.msg.setFontSize(big);
+  }
+
+  /** Packs the visible menu buttons into centred rows under the message. */
+  private layoutButtons(): void {
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const gap = 8;
+    const btns = [this.swingerBtn, this.howBtn, this.leaderBtn, this.levelsBtn].filter((b) => b.visible);
+    const rows: Phaser.GameObjects.Text[][] = [];
+    for (const b of btns) {
+      const row = rows[rows.length - 1];
+      const rw = row ? row.reduce((a, x) => a + x.width + gap, 0) + b.width : Infinity;
+      if (row && rw <= w - 24) row.push(b);
+      else rows.push([b]);
+    }
+    let y = Math.max(h * 0.48 + 100, this.msg2.visible ? this.msg2.y + this.msg2.height + 34 : 0);
+    for (const row of rows) {
+      const rw = row.reduce((a, x) => a + x.width, 0) + gap * (row.length - 1);
+      let x = w / 2 - rw / 2;
+      for (const b of row) {
+        b.setPosition(x + b.width / 2, y);
+        x += b.width + gap;
+      }
+      y += 52;
+    }
   }
 
   // ---------------------------------------------------------------- baked art
@@ -1084,10 +1174,14 @@ export class Play extends Phaser.Scene {
     this.attemptText.setText(
       `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
         (this.record.bestScore !== null ? `  ·  best ${fmt(this.record.bestScore)}` : '') +
-        `  ·  par ${fmt(this.daily.parTicks)}`,
+        (this.daily.parTicks > 0 ? `  ·  ${this.target.kind === 'level' ? 'creator' : 'par'} ${fmt(this.daily.parTicks)}` : ''),
     );
-    const lvl = sectionIndexAt(c, Math.max(0, pos.x));
-    this.sectionText.setText(`Level ${lvl + 1} · ${sectionAt(c, Math.max(0, pos.x))}${c.twist !== 'calm' ? `\n${TWIST_INFO[c.twist].title}` : ''}`);
+    const tg = this.target;
+    if (tg.kind === 'daily') {
+      const lvl = sectionIndexAt(c, Math.max(0, pos.x));
+      this.sectionText.setText(`Level ${lvl + 1} · ${sectionAt(c, Math.max(0, pos.x))}${c.twist !== 'calm' ? `\n${TWIST_INFO[c.twist].title}` : ''}`);
+    } else if (tg.kind === 'level') this.sectionText.setText(`${tg.info.name}\nby u/${tg.info.creator}`);
+    else this.sectionText.setText('Test run');
     this.sectionText.setAlign('right');
     this.starText.setText(this.mode === 'ready' ? '' : `★ ${p.stars}`).setVisible(this.mode !== 'ready' && p.stars > 0);
 
@@ -1136,16 +1230,31 @@ export class Play extends Phaser.Scene {
     this.drawBanner();
     this.drawLevelMap();
     const tw = TWIST_INFO[c.twist];
-    this.twistText
-      .setText(`TODAY'S TWIST · ${tw.title.toUpperCase()}`)
-      .setBackgroundColor(`#${tw.color.toString(16).padStart(6, '0')}`)
-      .setVisible(this.mode === 'ready');
-    this.twistBlurb.setText(tw.blurb).setVisible(this.mode === 'ready');
+    if (tg.kind === 'daily') {
+      this.twistText.setText(`TODAY'S TWIST · ${tw.title.toUpperCase()}`).setBackgroundColor(`#${tw.color.toString(16).padStart(6, '0')}`);
+      this.twistBlurb.setText(tw.blurb);
+    } else if (tg.kind === 'level') {
+      const st = tg.info.stats;
+      this.twistText.setText(`COMMUNITY LEVEL · ${tg.info.name.toUpperCase()}`).setBackgroundColor('#ffd84a');
+      this.twistBlurb.setText(
+        `by u/${tg.info.creator} · ${st.players} ${st.players === 1 ? 'player' : 'players'}` +
+          (st.attempts ? ` · ${Math.round((st.clears / st.attempts) * 100)}% of runs clear it` : ' · be the first to try it'),
+      );
+    } else {
+      this.twistText.setText('TEST RUN').setBackgroundColor('#2fe0b0');
+      this.twistBlurb.setText('Finish your level once to unlock Publish.');
+    }
+    this.twistText.setVisible(this.mode === 'ready');
+    this.twistBlurb.setVisible(this.mode === 'ready');
     const popT = (this.time.now - this.popAt) / 700;
     this.popText.setVisible(popT < 1).setAlpha(1 - popT).setY(h * 0.22 - popT * 30);
-    this.swingerBtn.setVisible(this.mode === 'ready');
-    this.howBtn.setVisible(this.mode === 'ready');
-    this.leaderBtn.setVisible(this.mode === 'ready');
+    const menu = this.mode === 'ready';
+    const ended = this.mode === 'dead' || this.mode === 'won';
+    this.swingerBtn.setVisible(menu);
+    this.howBtn.setVisible(menu);
+    this.leaderBtn.setVisible(tg.kind === 'daily' ? menu : tg.kind === 'level' && (menu || ended));
+    this.levelsBtn.setVisible(menu || (ended && tg.kind !== 'daily'));
+    this.layoutButtons();
     const sv = this.server;
     const lead = sv?.top[0];
     this.serverText
@@ -1159,7 +1268,7 @@ export class Play extends Phaser.Scene {
             ].join('\n')
           : '',
       )
-      .setVisible(this.mode === 'ready' && !!sv);
+      .setVisible(this.mode === 'ready' && !!sv && tg.kind === 'daily');
 
     // messages
     this.hintText.setVisible(false);
@@ -1171,17 +1280,19 @@ export class Play extends Phaser.Scene {
     } else if (this.mode === 'dead') {
       const pct = Math.round((p.maxX / c.end) * 100);
       const bestPct = Math.round((this.record.bestMaxX / c.end) * 100);
-      this.msg.setText(`Level ${sectionIndexAt(c, p.x) + 1} · ${pct}%`).setVisible(true);
+      this.msg.setText(tg.kind === 'daily' ? `Level ${sectionIndexAt(c, p.x) + 1} · ${pct}%` : `${pct}%`).setVisible(true);
       const cause = { fell: 'fell into the street', spiked: 'hit spikes', wall: 'hit a wall', hit: `hit a moving hazard`, crushed: 'flattened by a billboard', timeout: 'ran out of time' }[p.dead ?? 'fell'];
-      this.msg2.setText(`${cause} in ${sectionAt(c, p.x)}\nbest ${Math.min(100, bestPct)}%  ·  tap to go again`).setVisible(true);
+      this.msg2.setText(`${cause}${tg.kind === 'daily' ? ` in ${sectionAt(c, p.x)}` : ''}\nbest ${Math.min(100, bestPct)}%  ·  tap to go again`).setVisible(true);
     } else if (this.mode === 'won') {
       const score = p.tick - p.stars * STAR_BONUS_TICKS;
       const d = score - this.daily.parTicks;
-      this.msg.setText(`${fmt(score)}s`).setVisible(true);
+      const vs = tg.kind === 'test' ? '' : `  ·  ${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))} vs ${tg.kind === 'level' ? 'creator' : 'par'}`;
+      this.msg.setText(tg.kind === 'test' ? 'Cleared! ✓' : `${fmt(score)}s`).setVisible(true);
       this.msg2
         .setText(
-          `${fmt(p.tick)}s${p.stars ? `  −  ${p.stars}★` : ''}  ·  ${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))} vs par` +
-            `${score === this.record.bestScore ? '\nnew best!' : ''}\n${this.rankLine()}tap to go again`,
+          `${fmt(p.tick)}s${p.stars ? `  −  ${p.stars}★` : ''}${vs}` +
+            (tg.kind === 'test' ? '\nNow you can publish it.' : '') +
+            `${score === this.record.bestScore && tg.kind !== 'test' ? '\nnew best!' : ''}\n${this.rankLine()}tap to go again`,
         )
         .setVisible(true);
     } else {
@@ -1194,8 +1305,11 @@ export class Play extends Phaser.Scene {
   // ---------------------------------------------------------------- events, levels, effects
 
   private rankLine(): string {
-    if (!this.server) return '';
-    if (!this.server.username) return 'log in to Reddit to get ranked · ';
+    const tg = this.target;
+    if (tg.kind === 'test') return '';
+    const user = tg.kind === 'level' ? tg.info.username : this.server ? this.server.username : undefined;
+    if (user === undefined) return '';
+    if (!user) return 'log in to Reddit to get ranked · ';
     const r = this.lastRun;
     if (!r || r.pending) return 'checking your run… · ';
     if (!r.res) return "couldn't save this run · ";
@@ -1272,7 +1386,7 @@ export class Play extends Phaser.Scene {
 
   /** Level map: six levels as nodes on a path, with cleared state and stars found. */
   private drawLevelMap(): void {
-    const show = this.mode !== 'run';
+    const show = this.mode !== 'run' && this.target.kind === 'daily';
     this.mapCaption.setVisible(show);
     for (const t of [...this.mapNums, ...this.mapStars]) t.setVisible(show);
     if (!show) return;
@@ -1380,7 +1494,10 @@ export class Play extends Phaser.Scene {
     const toScreen = (x: number, y: number): Pt => ({ x: (x - view.x) * this.zoom, y: (y - view.y) * this.zoom });
     if (p.hook === -1) {
       const h = c.hooks[hookOptions(c, p).auto];
-      if (h && !this.holding) {
+      if (!h && p.onRoof && !this.holding) {
+        const s = toScreen(pos.x, pos.y - 34);
+        this.hintText.setText('Tap to hop!').setColor(THEME.gold).setPosition(s.x, s.y).setVisible(true);
+      } else if (h && !this.holding) {
         const s = toScreen(hookX(h, p.tick), h.y - 34);
         this.hintText.setText('Hold!').setColor(THEME.gold).setPosition(s.x, s.y).setVisible(true);
       }

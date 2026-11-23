@@ -10,6 +10,7 @@ import {
   RANGE,
   REEL_SPEED,
   ROOF_FRICTION,
+  ROOF_JUMP_SPEED,
   ROOF_RUN_SPEED,
   START_VX,
   START_X,
@@ -102,6 +103,9 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     }
   }
   if (!input.hold && p.hook !== -1) p.hook = -1;
+  // On a roof with nothing in reach, pressing hops: keep holding and you grab the first hook
+  // that comes into range on the way up. Lets you get back to swinging after a slide.
+  if (input.hold && p.hook === -1 && p.onRoof) p.vy = -ROOF_JUMP_SPEED;
 
   p.vy += GRAVITY * course.gravity * DT;
   for (const w of course.winds) {

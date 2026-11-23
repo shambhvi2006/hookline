@@ -1,13 +1,25 @@
 import { Hono } from 'hono';
 import type { Context as HonoContext } from 'hono';
 import { context } from '@devvit/web/server';
-import type { ErrorResponse, LeaderboardResponse, LookResponse, RunResponse, TodayResponse } from '../../shared/api';
+import type {
+  ErrorResponse,
+  LeaderboardResponse,
+  LevelListResponse,
+  LevelResponse,
+  LevelRunResponse,
+  LookResponse,
+  PublishResponse,
+  RunResponse,
+  TodayResponse,
+} from '../../shared/api';
 import { RunRejected, getLeaderboard, getLook, getToday, saveLook, submitRun } from '../../shared/service/service';
+import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
+import { postLevel } from '../core/post';
 import { redisKV } from '../core/redisKV';
 
 export const api = new Hono();
 
-const fail = (c: HonoContext, status: 400 | 401 | 409 | 429 | 500, message: string) =>
+const fail = (c: HonoContext, status: 400 | 401 | 404 | 409 | 429 | 500, message: string) =>
   c.json<ErrorResponse>({ type: 'error', message }, status);
 
 /** Logged-out viewers can play, but nothing is saved for them. */
@@ -59,5 +71,62 @@ api.post('/look', async (c) => {
     if (e instanceof RunRejected) return fail(c, 400, e.message);
     console.error('look failed', e);
     return fail(c, 500, 'could not save look');
+  }
+});
+
+// ---------------------------------------------------------------- community levels
+
+const rejected = (c: HonoContext, e: unknown, what: string) => {
+  if (e instanceof RunRejected) {
+    const m = e.message;
+    return fail(c, m === 'level not found' ? 404 : m.startsWith('too many') || m.includes('a day') ? 429 : 400, m);
+  }
+  console.error(`${what} failed`, e);
+  return fail(c, 500, `could not ${what}`);
+};
+
+api.get('/levels', async (c) => {
+  try {
+    return c.json<LevelListResponse>(await listLevels(redisKV, c.req.query('sort')));
+  } catch (e) {
+    return rejected(c, e, 'list levels');
+  }
+});
+
+api.post('/levels', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to publish levels');
+  try {
+    const body: unknown = await c.req.json();
+    return c.json<PublishResponse>(await publishLevel(redisKV, user, body, new Date(), postLevel));
+  } catch (e) {
+    return rejected(c, e, 'publish level');
+  }
+});
+
+api.get('/levels/:id', async (c) => {
+  try {
+    return c.json<LevelResponse>(await getLevel(redisKV, currentUser(), c.req.param('id')));
+  } catch (e) {
+    return rejected(c, e, 'load level');
+  }
+});
+
+api.post('/levels/:id/run', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to save runs');
+  try {
+    const body: unknown = await c.req.json();
+    return c.json<LevelRunResponse>(await submitLevelRun(redisKV, user, c.req.param('id'), body));
+  } catch (e) {
+    return rejected(c, e, 'save level run');
+  }
+});
+
+api.get('/levels/:id/leaderboard', async (c) => {
+  try {
+    return c.json<LeaderboardResponse>(await getLevelBoard(redisKV, currentUser(), c.req.param('id')));
+  } catch (e) {
+    return rejected(c, e, 'load level board');
   }
 });

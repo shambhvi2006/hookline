@@ -60,6 +60,13 @@ body {
   text-shadow: 0 4px 24px rgba(255, 90, 95, 0.45);
 }
 
+.title-level {
+  font-size: clamp(26px, 8vw, 44px);
+  letter-spacing: 0.02em;
+  overflow-wrap: anywhere;
+  padding: 0 16px;
+}
+
 .tagline {
   font-size: 18px;
   font-weight: 700;

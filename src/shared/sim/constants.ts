@@ -18,6 +18,8 @@ export const PLAYER_RADIUS = 9;
 export const ROOF_FRICTION = 1.2; // vx *= 1 - ROOF_FRICTION * DT while standing on a roof...
 export const ROOF_RUN_SPEED = 230; // ...but never below this: on a roof you keep running (no soft-locks)
 
+export const ROOF_JUMP_SPEED = 760; // press on a roof: hop ~190 px (apex v²/2g), then grab mid-air
+
 export const START_X = 60;
 export const START_Y = 150;
 export const START_VX = 270;

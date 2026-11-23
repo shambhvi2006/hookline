@@ -41,7 +41,7 @@ export const courseFor = (day: string): DailyCourse => {
   return c;
 };
 
-const parseJson = (s: string | undefined | null): unknown => {
+export const parseJson = (s: string | undefined | null): unknown => {
   if (!s) return null;
   try {
     return JSON.parse(s) as unknown;
@@ -50,7 +50,7 @@ const parseJson = (s: string | undefined | null): unknown => {
   }
 };
 
-const parseBest = (s: string | undefined | null): BestRun | null => {
+export const parseBest = (s: string | undefined | null): BestRun | null => {
   const v = parseJson(s);
   if (typeof v !== 'object' || v === null) return null;
   const o = v as Record<string, unknown>;
@@ -75,7 +75,7 @@ const rankOf = async (kv: KV, day: string, user: string): Promise<number | null>
   return r === undefined ? null : r + 1;
 };
 
-const looksFor = async (kv: KV, users: string[]): Promise<(Look | null)[]> => {
+export const looksFor = async (kv: KV, users: string[]): Promise<(Look | null)[]> => {
   if (users.length === 0) return [];
   const raw = await kv.mGet(users.map(K.look));
   return raw.map((s) => parseLook(parseJson(s)));
@@ -205,28 +205,40 @@ export const submitRun = async (kv: KV, user: string, body: unknown, now: Date):
 
 // ---------------------------------------------------------------- leaderboard
 
-export const getLeaderboard = async (kv: KV, user: string | null, now: Date, limit = 50): Promise<LeaderboardResponse> => {
-  const day = dayOf(now);
-  const raw = await kv.zRange(K.board(day), 0, limit - 1);
-  const stars = await kv.mGet(raw.map((m) => K.best(day, m.member)));
+/** Top rows of a sorted-set board plus the viewer's own row (shared by daily and level boards). */
+export const readBoard = async (
+  kv: KV,
+  user: string | null,
+  boardKey: string,
+  bestKey: (user: string) => string,
+  limit = 50,
+): Promise<{ rows: LeaderboardRow[]; me: LeaderboardRow | null; players: number }> => {
+  const raw = await kv.zRange(boardKey, 0, limit - 1);
+  const bests = await kv.mGet(raw.map((m) => bestKey(m.member)));
   const looks = await looksFor(kv, raw.map((m) => m.member));
   const rows: LeaderboardRow[] = raw.map((m, i) => ({
     rank: i + 1,
     username: m.member,
     score: m.score,
-    stars: parseBest(stars[i])?.stars ?? 0,
+    stars: parseBest(bests[i])?.stars ?? 0,
     look: looks[i] ?? null,
   }));
   let me: LeaderboardRow | null = null;
   if (user) {
     me = rows.find((r) => r.username === user) ?? null;
     if (!me) {
-      const [rank, best, look] = await Promise.all([rankOf(kv, day, user), kv.get(K.best(day, user)), kv.get(K.look(user))]);
+      const [r, best, look] = await Promise.all([kv.zRank(boardKey, user), kv.get(bestKey(user)), kv.get(K.look(user))]);
       const b = parseBest(best);
-      if (rank !== null && b) me = { rank, username: user, score: b.score, stars: b.stars, look: parseLook(parseJson(look)) };
+      if (r !== undefined && b) me = { rank: r + 1, username: user, score: b.score, stars: b.stars, look: parseLook(parseJson(look)) };
     }
   }
-  return { type: 'leaderboard', day, rows, me, players: await kv.zCard(K.board(day)) };
+  return { rows, me, players: await kv.zCard(boardKey) };
+};
+
+export const getLeaderboard = async (kv: KV, user: string | null, now: Date, limit = 50): Promise<LeaderboardResponse> => {
+  const day = dayOf(now);
+  const b = await readBoard(kv, user, K.board(day), (u) => K.best(day, u), limit);
+  return { type: 'leaderboard', day, ...b };
 };
 
 // ---------------------------------------------------------------- looks

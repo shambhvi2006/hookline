@@ -12,3 +12,5 @@ export { generateCourse, TWISTS } from './generator.ts';
 export type { GeneratedCourse } from './generator.ts';
 export { dailyCourse, twistFor, noisyStats, runNoisyBot, MIN_FINISH_RATE, MAX_FINISH_RATE, FALLBACK_SEED_KEY } from './daily.ts';
 export type { DailyCourse, NoisyStats } from './daily.ts';
+export { GRID, LEVEL_MIN_END, LEVEL_MAX_END, LEVEL_TOP, LEVEL_BOTTOM, LEVEL_LIMITS, NAME_MIN, NAME_MAX, THING_KINDS, cleanName, levelCourse, levelKey, parseLevel, starterLevel } from './level.ts';
+export type { Level, LevelHook, LevelRoof, LevelSpike, LevelThing, ThingKind } from './level.ts';

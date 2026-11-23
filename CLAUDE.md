@@ -42,6 +42,7 @@ src/
       generator.ts   # generateCourse(seed, worldId): hooks -> solve -> skyline around the par line
       daily.ts       # noisy bots, twistFor(date), dailyCourse(date, worldId): seed search + difficulty band
       movers.ts      # moving hazards + falling billboards as pure functions of the tick
+      level.ts       # community levels: Level format (grid-snapped), parseLevel, levelCourse, starterLevel
       *.test.ts      # node:test unit tests (tsconfig: tools/tsconfig.test.json)
     swinger.ts       # character options, presets (Kite/Mira/Bolt/Fern), unlocks, parseLook validator
     worlds/          # world definitions (data only, Phase 4)
@@ -50,11 +51,14 @@ src/
     scenes/Play.ts   # the game: sim is the source of truth, Phaser only renders
     scenes/Creator.ts# swinger creator (tabs, live preview, locks, randomise, Draw = 16x16 pixel art)
     scenes/HowTo.ts  # 5 simple how-to cards; shown on first visit and from the start screen
+    scenes/Levels.ts # community levels browser (new / hardest / most played) + loader for a level post
+    scenes/Builder.ts# level builder: place / move / erase, Test, Publish (name dialog is a DOM overlay)
+    game/levelStore.ts # PlayTarget (daily | level | test), builder draft + clear, boot level from postData
     game/extrasDraw.ts  # pickups, movers, wind, billboards, twist labels
     game/swingerDraw.ts # drawSwinger / drawRope / drawTrail / fillPoly (all code-drawn)
     game/theme.ts    # Neon Night palette (moves to shared/worlds in Phase 4)
     game/storage.ts  # localStorage best run / attempts (try/catch; server takes over in Phase 6)
-  shared/service/    # game service (today/run/leaderboard/look) over a KV interface + MemoryKV; unit-tested
+  shared/service/    # game service (today/run/leaderboard/look) + levels.ts (publish/list/run/boards) over a KV interface + MemoryKV; unit-tested
   server/            # Hono: index.ts, routes/api.ts (thin: context.username + service), core/redisKV.ts adapter
 ```
 
@@ -83,6 +87,14 @@ src/
 - Redis keys: best:{day}:{user} (JSON run incl. log), lb:{day} (zset, score = ticks − 60·stars), grave:{day} (100-px buckets), stats:{day}, att:{day}, look:{user}, streak:{user}, bestrank:{user}.
 - Client calls fail soft (game works offline); runs are submitted in the background and never delay a restart.
 - Other players' pixel drawings can be hidden from the Leaderboard screen ("Hide players' drawings").
+
+## Community levels (Nov 23)
+- Play takes `{ target: PlayTarget }`; without data it reuses the last target (so Creator/HowTo/Leaderboard return to the same level). Levels "◀ Daily" resets it.
+- Builder tools: hook, moving hook, roof (drag = width), spikes (drag = size), star, boost, ball, drone, fan, birds, erase, new. Tap = place, drag a piece = move, drag empty = scroll, minimap = jump. Drag the finish flag to change length (1000–8000).
+- Publish = POST /api/levels {name, level, log}: server replays the log on `levelCourse(level)` and only then calls `reddit.submitCustomPost({ title: name, postData: { levelId, name, creator } })`. Unchanged starter level is refused; 10 publishes per user per day.
+- Redis: level:{id}, lvstats:{id} (attempts/players/clears, creator excluded), lvatt:{id}, lvbest:{id}:{user}, lvlb:{id}, levels:new|hard|played (zsets), levels:seq, lvpub:{day}.
+- A level post opens straight into its level (game.ts reads `context.postData.levelId`; on localhost `?level=id`). The splash shows the level name and maker.
+- Roof hop: pressing on a roof with no hook in reach jumps (ROOF_JUMP_SPEED); keep holding to grab mid-air.
 
 ## Roadmap decisions (Nov 22)
 - Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).

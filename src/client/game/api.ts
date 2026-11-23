@@ -1,4 +1,15 @@
-import type { LeaderboardResponse, LookResponse, RunResponse, TodayResponse } from '../../shared/api';
+import type {
+  LeaderboardResponse,
+  LevelListResponse,
+  LevelResponse,
+  LevelRunResponse,
+  LevelSort,
+  LookResponse,
+  PublishRequest,
+  PublishResponse,
+  RunResponse,
+  TodayResponse,
+} from '../../shared/api';
 import type { InputLog } from '../../shared/sim';
 import type { Look } from '../../shared/swinger';
 
@@ -33,3 +44,32 @@ export const postLook = (look: Look): Promise<LookResponse | null> =>
   call<LookResponse>('/api/look', 'look', { method: 'POST', body: JSON.stringify({ look }) });
 
 export const fetchLook = (): Promise<LookResponse | null> => call<LookResponse>('/api/look', 'look');
+
+// ---------------------------------------------------------------- community levels
+
+export const fetchLevels = (sort: LevelSort): Promise<LevelListResponse | null> => call<LevelListResponse>(`/api/levels?sort=${sort}`, 'levels');
+
+export const fetchLevel = (id: string): Promise<LevelResponse | null> => call<LevelResponse>(`/api/levels/${encodeURIComponent(id)}`, 'level');
+
+export const postLevelRun = (id: string, log: InputLog): Promise<LevelRunResponse | null> =>
+  call<LevelRunResponse>(`/api/levels/${encodeURIComponent(id)}/run`, 'levelRun', { method: 'POST', body: JSON.stringify({ log }) });
+
+export const fetchLevelBoard = (id: string): Promise<LeaderboardResponse | null> =>
+  call<LeaderboardResponse>(`/api/levels/${encodeURIComponent(id)}/leaderboard`, 'leaderboard');
+
+/** Publishing shows the server's reason when it says no, so this one reports errors. */
+export const publishLevel = async (req: PublishRequest): Promise<{ ok: PublishResponse } | { error: string }> => {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+  try {
+    const res = await fetch('/api/levels', { method: 'POST', body: JSON.stringify(req), signal: ctrl.signal, headers: { 'content-type': 'application/json' } });
+    const data: unknown = await res.json().catch(() => null);
+    const o = typeof data === 'object' && data !== null ? (data as Record<string, unknown>) : {};
+    if (res.ok && o.type === 'published') return { ok: data as PublishResponse };
+    return { error: typeof o.message === 'string' ? o.message : "can't reach the server (publishing works inside Reddit)" };
+  } catch {
+    return { error: "can't reach the server (publishing works inside Reddit)" };
+  } finally {
+    clearTimeout(timer);
+  }
+};

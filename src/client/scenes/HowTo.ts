@@ -63,7 +63,7 @@ const CARDS: Card[] = [
   },
   {
     title: "Don't touch anything",
-    body: 'Spikes, walls, the street and moving things end your run. Rooftops are safe to land on. Tap to try again right away.',
+    body: 'Spikes, walls, the street and moving things end your run. Rooftops are safe to land on: tap there to hop back up to a hook. After a crash, tap to try again right away.',
     draw: (g, cx, cy, t, look) => {
       g.fillStyle(THEME.building, 1).fillRect(cx - 120, cy + 20, 90, 90);
       g.fillStyle(THEME.roofTop, 1).fillRect(cx - 120, cy + 14, 90, 6);

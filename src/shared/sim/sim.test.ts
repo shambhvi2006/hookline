@@ -183,6 +183,21 @@ void test('roofs keep you running (no soft-locks)', () => {
   assert.ok(p.x > 2000);
 });
 
+void test('pressing on a roof hops you up to re-grab an out-of-reach hook', () => {
+  // roof at y=400; hook 300 px above the roof: out of RANGE while running
+  const c = flatCourse({ buildings: [{ x: 0, y: 400, w: 3000, h: 160 }], hooks: [{ bx: 700, y: 100, amp: 0, freq: 0, phase: 0 }] });
+  const p = newPlayer(c);
+  while (!p.onRoof) step(c, p, { hold: false, choice: 'auto' });
+  assert.equal(hookOptions(c, p).auto, -1);
+  let hooked = false;
+  for (let i = 0; i < 400 && !hooked; i++) {
+    step(c, p, { hold: p.x > 520, choice: 'auto' });
+    hooked = p.hook === 0;
+  }
+  assert.ok(hooked);
+  assert.equal(p.dead, null);
+});
+
 void test('spikes kill', () => {
   const c = flatCourse({ spikes: [{ x: 100, y: 100, w: 28, h: 200 }] });
   assert.equal(replayCourse(c, []).deathCause, 'spiked');

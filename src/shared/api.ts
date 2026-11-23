@@ -1,4 +1,5 @@
 // Request/response shapes shared by client and server.
+import type { Level } from './sim/level.ts';
 import type { InputLog, Twist } from './sim/types.ts';
 import type { Look } from './swinger.ts';
 
@@ -53,8 +54,53 @@ export type LeaderboardResponse = {
   rows: LeaderboardRow[];
   me: LeaderboardRow | null;
   players: number;
+  /** set for a community level's board */
+  level?: { id: string; name: string; creator: string };
 };
 
 export type LookResponse = { type: 'look'; look: Look | null };
 
 export type ErrorResponse = { type: 'error'; message: string };
+
+// ---------------------------------------------------------------- community levels
+
+export type LevelSort = 'new' | 'hard' | 'played';
+
+export type LevelStats = {
+  /** runs by players other than the creator */
+  attempts: number;
+  players: number;
+  clears: number;
+  /** clears / attempts, or null until the level has enough plays to be rated */
+  clearRate: number | null;
+};
+
+export type LevelSummary = { id: string; name: string; creator: string; created: number; postId: string | null; stats: LevelStats };
+
+export type LevelResponse = LevelSummary & {
+  type: 'level';
+  level: Level;
+  /** the creator's own clear: shown as the "creator" ghost */
+  clearLog: InputLog;
+  clearTicks: number;
+  username: string | null;
+  me: { best: BestRun | null; rank: number | null };
+  top: Ghost[];
+};
+
+export type LevelListResponse = { type: 'levels'; sort: LevelSort; levels: LevelSummary[]; minAttempts: number; minPlayers: number };
+
+export type PublishRequest = { name: string; level: Level; log: InputLog };
+export type PublishResponse = { type: 'published'; id: string; postId: string | null; url: string | null };
+
+export type LevelRunResponse = {
+  type: 'levelRun';
+  finished: boolean;
+  ticks: number;
+  stars: number;
+  score: number | null;
+  newBest: boolean;
+  rank: number | null;
+  players: number;
+  stats: LevelStats;
+};

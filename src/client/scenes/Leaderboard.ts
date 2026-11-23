@@ -1,7 +1,7 @@
 import * as Phaser from 'phaser';
 import type { LeaderboardResponse, LeaderboardRow } from '../../shared/api';
 import { DEFAULT_LOOK } from '../../shared/swinger';
-import { fetchLeaderboard } from '../game/api';
+import { fetchLeaderboard, fetchLevelBoard } from '../game/api';
 import { loadHideArt, saveHideArt } from '../game/storage';
 import { drawSwinger } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
@@ -21,12 +21,14 @@ export class Leaderboard extends Phaser.Scene {
   private scroll = 0;
   private drag: { y: number; scroll: number } | null = null;
   private hideArt = false;
+  private levelId: string | null = null;
 
   constructor() {
     super('Leaderboard');
   }
 
-  create(): void {
+  create(data?: { levelId?: string }): void {
+    this.levelId = data?.levelId ?? null;
     this.board = null;
     this.status = 'loading';
     this.scroll = 0;
@@ -37,7 +39,7 @@ export class Leaderboard extends Phaser.Scene {
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(3);
     this.cameras.main.setBackgroundColor(THEME.skyTop);
     this.g = this.add.graphics().setDepth(1);
-    this.title = text(24, THEME.hud, '800').setText("Today's fastest");
+    this.title = text(24, THEME.hud, '800').setText(this.levelId ? 'Fastest on this level' : "Today's fastest");
     this.sub = text(13, THEME.hudMuted, '600');
     this.back = text(16, '#0b0e1c', '800').setText('◀ Back').setPadding(20, 12, 20, 12).setBackgroundColor('#ffd84a').setDepth(5);
     this.hideBtn = text(13, THEME.hud, '700').setPadding(12, 10, 12, 10).setBackgroundColor('#2a2f6a').setDepth(5);
@@ -64,7 +66,7 @@ export class Leaderboard extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off('resize', this.layout, this));
     this.layout();
 
-    void fetchLeaderboard().then((d) => {
+    void (this.levelId ? fetchLevelBoard(this.levelId) : fetchLeaderboard()).then((d) => {
       if (!this.scene.isActive()) return;
       this.board = d;
       this.status = d ? 'ready' : 'offline';
@@ -133,9 +135,11 @@ export class Leaderboard extends Phaser.Scene {
           ? 'Loading…'
           : this.status === 'offline'
             ? "Can't reach the server right now. Play on Reddit to see the board."
-            : d && d.players
-              ? `${d.players} ${d.players === 1 ? 'player has' : 'players have'} finished today · stars count −0.5 s each`
-              : 'No one has finished today yet. Be the first on the board!',
+            : d?.level
+              ? `${d.level.name} by u/${d.level.creator} · ${d.players} ${d.players === 1 ? 'player has' : 'players have'} cleared it`
+              : d && d.players
+                ? `${d.players} ${d.players === 1 ? 'player has' : 'players have'} finished today · stars count −0.5 s each`
+                : 'No one has finished today yet. Be the first on the board!',
       )
       .setPosition(16, 52)
       .setWordWrapWidth(w - 32);
