@@ -30,7 +30,7 @@ const finger = (g: Phaser.GameObjects.Graphics, x: number, y: number, down: bool
 const CARDS: Card[] = [
   {
     title: 'Hold to grab',
-    body: 'Press and hold anywhere on the screen. Your rope grabs the hook with the white ring.',
+    body: 'Press and hold anywhere. Your rope grabs the glowing hook.',
     draw: (g, cx, cy, t, look) => {
       const a = Math.sin(t * 2.2) * 0.7;
       const hx = cx;
@@ -45,7 +45,7 @@ const CARDS: Card[] = [
   },
   {
     title: 'Let go to fly',
-    body: 'Let go when you swing up. You fly forward. Grab the next hook before you fall.',
+    body: 'Let go on the upswing to fly forward. Grab the next hook before you fall.',
     draw: (g, cx, cy, t, look) => {
       const u = (t * 0.6) % 1;
       const x = cx - 110 + u * 220;
@@ -62,8 +62,8 @@ const CARDS: Card[] = [
     },
   },
   {
-    title: "Don't touch anything",
-    body: 'Spikes, walls, the street and moving things end your run. Rooftops are safe to land on: tap there to hop back up to a hook. After a crash, tap to try again right away.',
+    title: 'Roofs yes, red no',
+    body: 'Land on rooftops and tap to hop. Spikes, walls, the street and moving things end your run.',
     draw: (g, cx, cy, t, look) => {
       g.fillStyle(THEME.building, 1).fillRect(cx - 120, cy + 20, 90, 90);
       g.fillStyle(THEME.roofTop, 1).fillRect(cx - 120, cy + 14, 90, 6);
@@ -77,7 +77,7 @@ const CARDS: Card[] = [
   },
   {
     title: 'Pick your hook',
-    body: 'Hold the LEFT edge for the higher hook. Hold the RIGHT edge for the farther hook. The middle picks for you.',
+    body: 'Hold the left edge for a higher hook, the right edge for a farther one. The middle picks for you.',
     draw: (g, cx, cy, t) => {
       hook(g, cx - 40, cy - 70);
       hook(g, cx + 10, cy - 10, true);
@@ -116,6 +116,7 @@ export class HowTo extends Phaser.Scene {
   private next!: Phaser.GameObjects.Text;
   private back!: Phaser.GameObjects.Text;
   private skip!: Phaser.GameObjects.Text;
+  private practice!: Phaser.GameObjects.Text;
 
   constructor() {
     super('HowTo');
@@ -130,16 +131,21 @@ export class HowTo extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(THEME.skyTop);
     this.g = this.add.graphics();
     this.title = text(28, THEME.hud, '800').setOrigin(0.5, 0);
-    this.body = text(18, THEME.hud, '600').setOrigin(0.5, 0).setAlign('center').setLineSpacing(6);
+    this.body = text(20, THEME.hud, '600').setOrigin(0.5, 0).setAlign('center').setLineSpacing(6);
     this.next = text(18, '#0b0e1c', '800').setOrigin(0.5).setPadding(30, 14, 30, 14).setBackgroundColor('#ffd84a');
     this.back = text(16, THEME.hud, '700').setOrigin(0.5).setPadding(18, 14, 18, 14).setText('◀ Back');
     this.skip = text(14, THEME.hudMuted, '700').setOrigin(1, 0).setPadding(12, 10, 12, 10).setText('Skip');
+    this.practice = text(16, '#0b0e1c', '800').setOrigin(0.5).setPadding(22, 13, 22, 13).setBackgroundColor('#2fe0b0').setText('▶ Practice run');
 
     this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
       const hit = (t: Phaser.GameObjects.Text): boolean => t.visible && t.getBounds().contains(p.x, p.y);
       if (hit(this.next)) this.go(1);
       else if (hit(this.back)) this.go(-1);
       else if (hit(this.skip)) this.finish();
+      else if (hit(this.practice)) {
+        markHowToSeen();
+        this.scene.start('Play', { target: { kind: 'tutorial' } });
+      }
     });
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => {
       if (e.code === 'ArrowRight' || e.code === 'Space' || e.code === 'Enter') this.go(1);
@@ -170,7 +176,7 @@ export class HowTo extends Phaser.Scene {
     const tw = TWIST_INFO[twistFor(today())];
     const body =
       this.index === CARDS.length - 1
-        ? `One new course every day. Everyone gets the same one.\n\nGet through 6 levels as fast as you can.\nEach ★ star you grab takes 0.5 s off your time.\n\nToday's twist: ${tw.title}. ${tw.blurb}\n\nCome back tomorrow for a new course!`
+        ? `A new course every day, the same for everyone on Reddit. Six levels, fastest time wins. Each ★ is −0.5 s.\n\nToday's twist: ${tw.title}. ${tw.blurb}`
         : card.body;
     const top = Math.max(40, h * 0.42);
     this.title.setText(card.title).setPosition(w / 2, top);
@@ -178,11 +184,13 @@ export class HowTo extends Phaser.Scene {
       .setText(body)
       .setPosition(w / 2, top + 48)
       .setWordWrapWidth(Math.min(w - 48, 520))
-      .setFontSize(this.index === CARDS.length - 1 ? 16 : 18);
+      .setFontSize(this.index === CARDS.length - 1 ? 17 : 20);
     this.next.setText(this.index === CARDS.length - 1 ? "Let's swing!" : 'Next ▶').setPosition(w / 2 + 60, h - 56);
     this.back.setVisible(this.index > 0).setPosition(w / 2 - 90, h - 56);
     if (this.index === 0) this.next.setX(w / 2);
     this.skip.setPosition(w - 12, 12);
+    // try it for real: the slow-motion practice run
+    this.practice.setPosition(w / 2, h - 116);
   }
 
   override update(time: number): void {
@@ -200,7 +208,7 @@ export class HowTo extends Phaser.Scene {
     CARDS[this.index]!.draw(g, cx, cy, t, this.look);
     // progress dots
     CARDS.forEach((_, i) => {
-      g.fillStyle(i === this.index ? 0xffd84a : 0xffffff, i === this.index ? 1 : 0.25).fillCircle(cx - (CARDS.length - 1) * 9 + i * 18, h - 100, 4);
+      g.fillStyle(i === this.index ? 0xffd84a : 0xffffff, i === this.index ? 1 : 0.25).fillCircle(cx - (CARDS.length - 1) * 9 + i * 18, h - 160, 4);
     });
   }
 }

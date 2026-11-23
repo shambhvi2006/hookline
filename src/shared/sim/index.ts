@@ -15,3 +15,5 @@ export type { DailyCourse, NoisyStats } from './daily.ts';
 export { GRID, LEVEL_MIN_END, LEVEL_MAX_END, LEVEL_TOP, LEVEL_BOTTOM, LEVEL_LIMITS, NAME_MIN, NAME_MAX, THING_KINDS, cleanName, levelCourse, levelKey, parseLevel, starterLevel } from './level.ts';
 export type { Level, LevelHook, LevelRoof, LevelSpike, LevelThing, ThingKind } from './level.ts';
 export { Endless, ENDLESS_MAX_TICKS, ZONE_W, ZONE_NAMES, endlessSeed, metres, runEndless, traceEndless, zoneClearance, zoneName, zoneOf } from './endless.ts';
+export { TUTORIAL_LEVEL, TUTORIAL_TIPS, coachPrompt } from './tutorial.ts';
+export type { Prompt } from './tutorial.ts';

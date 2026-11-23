@@ -2,6 +2,9 @@ import * as Phaser from 'phaser';
 import {
   DT,
   Endless,
+  TUTORIAL_LEVEL,
+  TUTORIAL_TIPS,
+  coachPrompt,
   InputRecorder,
   ZONE_W,
   endlessSeed,
@@ -25,10 +28,10 @@ import {
   step,
   trace,
 } from '../../shared/sim';
-import type { Choice, Course, DailyCourse, PlayerState } from '../../shared/sim';
+import type { Choice, Course, DailyCourse, PlayerState, Prompt } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
-import { emptyDay, hasSeenHowTo, loadDay, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
+import { emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
 import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postRun } from '../game/api';
@@ -57,7 +60,10 @@ const EDGE_ZONE = 0.28; // left/right fraction of the screen for high/far
 const DEPTH_X = 14; // fake-3D extrusion of buildings (px right / up)
 const DEPTH_Y = -9;
 const LAYER_W = 2048; // parallax texture width (tiles)
-const FIGURE_SCALE = 1.25; // swinger art is drawn a bit larger than the hitbox so it reads on phones
+const FIGURE_SCALE = 1.25;
+const DOCK_H = 62; // bottom menu dock
+/** Practice run: how many times each move is taught in slow motion before the coach lets go. */
+const LEARN = { hold: 3, release: 3, hop: 1 } as const; // swinger art is drawn a bit larger than the hitbox so it reads on phones
 
 const PAR_LOOK: Look = {
   body: 'round',
@@ -172,10 +178,7 @@ export class Play extends Phaser.Scene {
   private zoneLeft!: Phaser.GameObjects.Text;
   private zoneRight!: Phaser.GameObjects.Text;
   private hintText!: Phaser.GameObjects.Text;
-  private swingerBtn!: Phaser.GameObjects.Text;
-  private howBtn!: Phaser.GameObjects.Text;
   private live = false; // false until create() finished (first visit jumps to HowTo)
-  private leaderBtn!: Phaser.GameObjects.Text;
   private serverText!: Phaser.GameObjects.Text;
   private tagTexts: Phaser.GameObjects.Text[] = [];
   private server: TodayResponse | null = null;
@@ -185,7 +188,6 @@ export class Play extends Phaser.Scene {
   private lastRun: { id: number; res: { rank: number | null; players: number } | null; pending: boolean } | null = null;
   private target: PlayTarget = { kind: 'daily' };
   private recordKey: string | null = null;
-  private levelsBtn!: Phaser.GameObjects.Text;
   private hideArt = false;
   private hiddenArtists: string[] = [];
   private splitUntil = 0;
@@ -208,13 +210,19 @@ export class Play extends Phaser.Scene {
   private trainAt = -9999;
   private searchAt = -9999;
   private endless: Endless | null = null;
-  private endlessBtn!: Phaser.GameObjects.Text;
   private chunkMap = new Map<number, Phaser.GameObjects.Image>();
   private chunkWorld = '';
   private decor: (bi: number) => { lit: number; kind: number; at: number } = () => ({ lit: 0, kind: 0, at: 0 });
   private passedBest = false;
   private bestTag!: Phaser.GameObjects.Text;
   private muteBtn!: Phaser.GameObjects.Text;
+  private dock: { icon: Phaser.GameObjects.Text; label: Phaser.GameObjects.Text; zone: Phaser.GameObjects.Zone; accent: number | null }[] = [];
+  private tipText!: Phaser.GameObjects.Text;
+  /** practice run: slow-motion coach */
+  private prompt: Prompt = null;
+  private timeScale = 1;
+  private learned = { hold: 0, release: 0, hop: 0 };
+  private promptCued: Prompt = null;
 
   constructor() {
     super('Play');
@@ -224,9 +232,10 @@ export class Play extends Phaser.Scene {
     this.live = false;
     if (data?.target) setTarget(data.target);
     this.target = getTarget();
-    if (!hasSeenHowTo()) {
-      this.scene.start('HowTo');
-      return;
+    if (!hasSeenHowTo() && this.target.kind !== 'tutorial') {
+      // first visit: learn by doing (a short practice run) instead of reading cards
+      setTarget({ kind: 'tutorial' });
+      this.target = getTarget();
     }
     const boot = takeBootLevel();
     if (boot) {
@@ -242,6 +251,10 @@ export class Play extends Phaser.Scene {
     } else if (tg.kind === 'test') {
       this.daily = { course: levelCourse(tg.level, 'Test run'), parLog: [], parTicks: 0, noisy, attempt: 0 };
       this.recordKey = null;
+    } else if (tg.kind === 'tutorial') {
+      this.daily = { course: levelCourse(TUTORIAL_LEVEL, 'Practice'), parLog: [], parTicks: 0, noisy, attempt: 0 };
+      this.recordKey = null;
+      this.learned = { hold: 0, release: 0, hop: 0 };
     } else if (tg.kind === 'endless') {
       const e = getEndless(this.day);
       while (e.ready < 3 && !e.broken) e.next();
@@ -299,12 +312,6 @@ export class Play extends Phaser.Scene {
     this.zoneLeft = text(13, THEME.hudMuted, '700').setOrigin(0, 1).setText('◀ HIGH');
     this.zoneRight = text(13, THEME.hudMuted, '700').setOrigin(1, 1).setText('FAR ▶');
     this.hintText = text(18, THEME.gold, '800').setOrigin(0.5);
-    this.swingerBtn = text(16, THEME.hud, '800')
-      .setOrigin(0.5)
-      .setText('✦  My swinger')
-      .setPadding(18, 13, 18, 13)
-      .setBackgroundColor('#2a2f6a')
-      .setInteractive({ useHandCursor: true });
     this.starText = text(18, THEME.gold, '800');
     this.twistText = text(13, '#0b0e1c', '800').setOrigin(0.5, 0).setPadding(12, 6, 12, 6);
     this.twistBlurb = text(13, THEME.hudMuted, '600').setOrigin(0.5, 0).setAlign('center');
@@ -315,50 +322,6 @@ export class Play extends Phaser.Scene {
     this.mapNums = this.course.sections.map(() => text(14, THEME.hud, '800').setOrigin(0.5));
     this.mapStars = this.course.sections.map(() => text(11, THEME.gold, '700').setOrigin(0.5, 0));
     this.dark = this.makeDarkness();
-    this.howBtn = text(16, THEME.hud, '800')
-      .setOrigin(0.5)
-      .setText('?  How to play')
-      .setPadding(18, 13, 18, 13)
-      .setBackgroundColor('#2a2f6a')
-      .setInteractive({ useHandCursor: true });
-    this.leaderBtn = text(16, THEME.hud, '800')
-      .setOrigin(0.5)
-      .setText('Leaderboard')
-      .setPadding(18, 13, 18, 13)
-      .setBackgroundColor('#2a2f6a')
-      .setInteractive({ useHandCursor: true });
-    this.leaderBtn.on('pointerup', () => {
-      sfx.click();
-      if (this.mode === 'run') return;
-      const tg = this.target;
-      if (tg.kind === 'level') this.scene.start('Leaderboard', { levelId: tg.info.id });
-      else if (tg.kind === 'endless') this.scene.start('Leaderboard', { endless: true });
-      else if (tg.kind === 'daily') this.scene.start('Leaderboard');
-    });
-    this.levelsBtn = text(16, '#0b0e1c', '800')
-      .setOrigin(0.5)
-      .setText(
-        this.target.kind === 'daily' ? '⚑  Levels' : this.target.kind === 'test' ? '◀  Back to builder' : this.target.kind === 'endless' ? '◀  Daily' : '◀  All levels',
-      )
-      .setPadding(18, 13, 18, 13)
-      .setBackgroundColor('#ffd84a')
-      .setInteractive({ useHandCursor: true });
-    this.levelsBtn.on('pointerup', () => {
-      sfx.click();
-      if (this.mode === 'run') return;
-      if (this.target.kind === 'endless') this.scene.start('Play', { target: { kind: 'daily' } });
-      else this.scene.start(this.target.kind === 'test' ? 'Builder' : 'Levels');
-    });
-    this.endlessBtn = text(16, '#0b0e1c', '800')
-      .setOrigin(0.5)
-      .setText('∞  Endless')
-      .setPadding(18, 13, 18, 13)
-      .setBackgroundColor('#2fe0b0')
-      .setInteractive({ useHandCursor: true });
-    this.endlessBtn.on('pointerup', () => {
-      sfx.click();
-      if (this.mode === 'ready') this.scene.start('Play', { target: { kind: 'endless' } });
-    });
     this.bestTag = text(11, THEME.gold, '800').setOrigin(0.5, 1);
     this.muteBtn = text(18, THEME.hud, '700')
       .setOrigin(1, 0)
@@ -372,18 +335,11 @@ export class Play extends Phaser.Scene {
       sfx.click();
     });
     this.serverText = text(13, THEME.hud, '700').setOrigin(0.5, 0).setAlign('center');
+    this.tipText = text(16, THEME.gold, '800').setOrigin(0.5, 0).setAlign('center');
+    this.buildDock(text);
     this.tagTexts = [0, 1].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
     this.hideArt = loadHideArt();
     this.hiddenArtists = loadHiddenArtists();
-    this.howBtn.on('pointerup', () => {
-      sfx.click();
-      if (this.mode === 'ready') this.scene.start('HowTo');
-    });
-    this.swingerBtn.on('pointerup', () => {
-      sfx.click();
-      if (this.mode === 'ready') this.scene.start('Creator');
-    });
-
     const skyObjs = [this.sky, ...this.layers.map((l) => l.sprite)];
     const worldObjs = [...this.chunks, this.dyn];
     const hudObjs = [
@@ -398,11 +354,8 @@ export class Play extends Phaser.Scene {
       this.zoneLeft,
       this.zoneRight,
       this.hintText,
-      this.swingerBtn,
-      this.howBtn,
-      this.leaderBtn,
-      this.levelsBtn,
-      this.endlessBtn,
+      this.tipText,
+      ...this.dock.flatMap((d) => [d.icon, d.label, d.zone]),
       this.bestTag,
       this.muteBtn,
       this.serverText,
@@ -636,6 +589,11 @@ export class Play extends Phaser.Scene {
       this.mode = 'run';
       return;
     }
+    if (this.mode === 'won' && this.target.kind === 'tutorial' && this.time.now - this.endedAt >= RESTART_LOCK_MS) {
+      markHowToSeen();
+      this.scene.start('Play', { target: { kind: 'daily' } });
+      return;
+    }
     if ((this.mode === 'dead' || this.mode === 'won') && this.time.now - this.endedAt >= RESTART_LOCK_MS) {
       this.resetRun();
       this.mode = 'run';
@@ -662,6 +620,7 @@ export class Play extends Phaser.Scene {
     this.trainAt = -9999;
     this.searchAt = -9999;
     this.passedBest = false;
+    sfx.reset();
   }
 
   private endRun(): void {
@@ -670,12 +629,13 @@ export class Play extends Phaser.Scene {
     this.record.attempts++;
     this.totalAttempts++;
     saveTotalAttempts(this.totalAttempts);
-    if (this.target.kind !== 'test') recordRun(this.day, p.finished);
+    if (this.target.kind !== 'test' && this.target.kind !== 'tutorial') recordRun(this.day, p.finished);
     for (const i of p.picked)
       if (this.course.pickups[i]?.kind === 'star' && !this.record.starsFound.includes(i)) this.record.starsFound.push(i);
     setWind(0);
     if (p.finished) {
       sfx.finish();
+      if (this.target.kind === 'tutorial') markHowToSeen();
       this.mode = 'won';
       const score = p.tick - p.stars * STAR_BONUS_TICKS;
       const isBest = this.record.bestScore === null || score < this.record.bestScore;
@@ -715,8 +675,20 @@ export class Play extends Phaser.Scene {
   override update(_time: number, deltaMs: number): void {
     if (!this.live) return;
     const dt = Math.min(deltaMs / 1000, 0.1);
+    if (this.mode === 'run' && this.target.kind === 'tutorial') {
+      // practice run: at each moment to act, time stops until you do it
+      this.prompt = coachPrompt(this.course, this.p, this.holding);
+      const teach = this.prompt !== null && this.learned[this.prompt] < LEARN[this.prompt];
+      if (this.prompt && this.prompt !== this.promptCued && teach) sfx.cue();
+      this.promptCued = this.prompt;
+      // while teaching, time eases to a stop and waits for you (no way to miss the moment)
+      this.timeScale = teach ? this.timeScale * Math.exp(-dt * 14) : lerp(this.timeScale, 1, 1 - Math.exp(-dt * 6));
+    } else {
+      this.prompt = null;
+      this.timeScale = 1;
+    }
     if (this.mode === 'run') {
-      this.acc += dt;
+      this.acc += dt * this.timeScale;
       while (this.acc >= DT) {
         this.acc -= DT;
         this.prev = { x: this.p.x, y: this.p.y };
@@ -754,10 +726,18 @@ export class Play extends Phaser.Scene {
   private tickSounds(was: { hook: number; roof: boolean }): void {
     const p = this.p;
     if (p.dead) return;
-    if (was.hook === -1 && p.hook !== -1) sfx.grab();
-    else if (was.hook !== -1 && p.hook === -1) sfx.release();
+    if (was.hook === -1 && p.hook !== -1) {
+      sfx.grab();
+      this.learned.hold++;
+    } else if (was.hook !== -1 && p.hook === -1) {
+      sfx.release();
+      this.learned.release++;
+    }
     if (!was.roof && p.onRoof) sfx.land();
-    else if (was.roof && !p.onRoof && p.vy < -500) sfx.hop();
+    else if (was.roof && !p.onRoof && p.vy < -500) {
+      sfx.hop();
+      this.learned.hop++;
+    }
   }
 
   private checkSplits(): void {
@@ -844,31 +824,97 @@ export class Play extends Phaser.Scene {
     this.bannerBig.setFontSize(Math.min(w, h) < 420 ? 28 : 36);
     const big = Math.min(w, h) < 420 ? 26 : 32;
     this.msg.setFontSize(big);
+    this.tipText.setPosition(w / 2, Math.max(118, h * 0.16)).setWordWrapWidth(w - 40);
+    this.layoutDock();
   }
 
-  /** Packs the visible menu buttons into centred rows under the message. */
-  private layoutButtons(): void {
+  // ---------------------------------------------------------------- menu dock
+
+  /** The bottom dock: what you can do from here, as big icon buttons (one row, thumb-sized). */
+  private buildDock(text: (size: number, color: string, weight?: string) => Phaser.GameObjects.Text): void {
+    const tg = this.target;
+    const go = (scene: string, data?: object) => () => this.scene.start(scene, data);
+    const items: { icon: string; label: string; act: () => void; accent?: number }[] = [];
+    if (tg.kind === 'tutorial') {
+      items.push({
+        icon: '▶',
+        label: 'Skip practice',
+        accent: 0xffd84a,
+        act: () => {
+          markHowToSeen();
+          this.scene.start('Play', { target: { kind: 'daily' } });
+        },
+      });
+    } else if (tg.kind === 'test') {
+      items.push({ icon: '◀', label: 'Builder', act: go('Builder'), accent: 0xffd84a });
+    } else {
+      if (tg.kind === 'endless') items.push({ icon: '◀', label: 'Daily', act: go('Play', { target: { kind: 'daily' } }), accent: 0xffd84a });
+      if (tg.kind === 'level') items.push({ icon: '◀', label: 'Levels', act: go('Levels'), accent: 0xffd84a });
+      items.push({ icon: '✦', label: 'Swinger', act: go('Creator') });
+      items.push({ icon: '?', label: 'How to', act: go('HowTo') });
+      items.push({
+        icon: '♛',
+        label: 'Ranks',
+        act: tg.kind === 'level' ? go('Leaderboard', { levelId: tg.info.id }) : tg.kind === 'endless' ? go('Leaderboard', { endless: true }) : go('Leaderboard'),
+      });
+      if (tg.kind === 'daily') {
+        items.push({ icon: '⚑', label: 'Levels', act: go('Levels') });
+        items.push({ icon: '∞', label: 'Endless', act: go('Play', { target: { kind: 'endless' } }), accent: 0x2fe0b0 });
+      }
+    }
+    this.dock = items.map((it) => {
+      const color = it.accent ? `#${it.accent.toString(16).padStart(6, '0')}` : THEME.hud;
+      const icon = text(22, color, '800').setOrigin(0.5).setText(it.icon).setShadow(0, 0, '#000', 0);
+      const label = text(11, it.accent ? color : THEME.hudMuted, '800').setOrigin(0.5).setText(it.label.toUpperCase()).setShadow(0, 0, '#000', 0);
+      const zone = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+      zone.on('pointerup', () => {
+        if (this.mode === 'run') return;
+        sfx.click();
+        it.act();
+      });
+      return { icon, label, zone, accent: it.accent ?? null };
+    });
+  }
+
+  private layoutDock(): void {
     const w = this.scale.width;
     const h = this.scale.height;
-    const gap = 8;
-    const btns = [this.swingerBtn, this.howBtn, this.leaderBtn, this.levelsBtn, this.endlessBtn].filter((b) => b.visible);
-    const rows: Phaser.GameObjects.Text[][] = [];
-    for (const b of btns) {
-      const row = rows[rows.length - 1];
-      const rw = row ? row.reduce((a, x) => a + x.width + gap, 0) + b.width : Infinity;
-      if (row && rw <= w - 24) row.push(b);
-      else rows.push([b]);
+    const n = this.dock.length;
+    const dw = Math.min(w - 16, n === 1 ? 240 : 96 * n);
+    const x0 = (w - dw) / 2;
+    const cw = dw / Math.max(1, n);
+    const y = h - DOCK_H - 10;
+    this.dock.forEach((d, i) => {
+      const cx = x0 + cw * i + cw / 2;
+      d.icon.setPosition(cx, y + 23);
+      d.label.setPosition(cx, y + 47);
+      d.zone.setPosition(x0 + cw * i, y).setSize(cw, DOCK_H);
+      (d.zone.input?.hitArea as Phaser.Geom.Rectangle | undefined)?.setTo(0, 0, cw, DOCK_H);
+    });
+  }
+
+  private drawDock(on: boolean): void {
+    if (this.target.kind === 'tutorial') this.dock[0]?.label.setText(this.mode === 'won' ? "TODAY'S COURSE" : 'SKIP PRACTICE');
+    for (const d of this.dock) {
+      d.icon.setVisible(on);
+      d.label.setVisible(on);
+      if (d.zone.input) d.zone.input.enabled = on;
     }
-    let y = Math.max(h * 0.48 + 100, this.msg2.visible ? this.msg2.y + this.msg2.height + 34 : 0);
-    for (const row of rows) {
-      const rw = row.reduce((a, x) => a + x.width, 0) + gap * (row.length - 1);
-      let x = w / 2 - rw / 2;
-      for (const b of row) {
-        b.setPosition(x + b.width / 2, y);
-        x += b.width + gap;
-      }
-      y += 52;
-    }
+    if (!on || this.dock.length === 0) return;
+    const g = this.hud;
+    const w = this.scale.width;
+    const h = this.scale.height;
+    const n = this.dock.length;
+    const dw = Math.min(w - 16, n === 1 ? 240 : 96 * n);
+    const x0 = (w - dw) / 2;
+    const y = h - DOCK_H - 10;
+    g.fillStyle(0x0b0e2a, 0.88).fillRoundedRect(x0, y, dw, DOCK_H, 18);
+    g.lineStyle(1, 0xffffff, 0.08).strokeRoundedRect(x0, y, dw, DOCK_H, 18);
+    const cw = dw / n;
+    this.dock.forEach((d, i) => {
+      if (i > 0) g.fillStyle(0xffffff, 0.07).fillRect(x0 + cw * i, y + 12, 1, DOCK_H - 24);
+      if (d.accent !== null) g.fillStyle(d.accent, 0.12).fillRoundedRect(x0 + cw * i + 4, y + 4, cw - 8, DOCK_H - 8, 14);
+    });
   }
 
   // ---------------------------------------------------------------- baked art
@@ -1435,7 +1481,7 @@ export class Play extends Phaser.Scene {
       const z = zoneOf(Math.max(0, pos.x));
       this.sectionText.setText(`Endless · Zone ${z + 1}\n${zoneName(z)}`);
     } else if (tg.kind === 'level') this.sectionText.setText(`${tg.info.name}\nby u/${tg.info.creator}`);
-    else this.sectionText.setText('Test run');
+    else this.sectionText.setText(tg.kind === 'tutorial' ? 'Practice' : 'Test run');
     this.sectionText.setAlign('right');
     this.starText.setText(this.mode === 'ready' ? '' : `★ ${p.stars}`).setVisible(this.mode !== 'ready' && p.stars > 0);
 
@@ -1502,6 +1548,9 @@ export class Play extends Phaser.Scene {
         `by u/${tg.info.creator} · ${st.players} ${st.players === 1 ? 'player' : 'players'}` +
           (st.attempts ? ` · ${Math.round((st.clears / st.attempts) * 100)}% of runs clear it` : ' · be the first to try it'),
       );
+    } else if (tg.kind === 'tutorial') {
+      this.twistText.setText('PRACTICE RUN · 30 SECONDS').setBackgroundColor('#2fe0b0');
+      this.twistBlurb.setText('Learn the swing by doing it. The game slows down whenever it is time to act.');
     } else {
       this.twistText.setText('TEST RUN').setBackgroundColor('#2fe0b0');
       this.twistBlurb.setText('Finish your level once to unlock Publish.');
@@ -1510,19 +1559,14 @@ export class Play extends Phaser.Scene {
     this.twistBlurb.setVisible(this.mode === 'ready');
     const popT = (this.time.now - this.popAt) / 700;
     this.popText.setVisible(popT < 1).setAlpha(1 - popT).setY(h * 0.22 - popT * 30);
-    const menu = this.mode === 'ready';
-    const ended = this.mode === 'dead' || this.mode === 'won';
-    this.swingerBtn.setVisible(menu);
-    this.howBtn.setVisible(menu);
-    this.leaderBtn.setVisible(tg.kind === 'daily' ? menu : (tg.kind === 'level' || tg.kind === 'endless') && (menu || ended));
-    this.levelsBtn.setVisible(menu || (ended && tg.kind !== 'daily'));
-    this.endlessBtn.setVisible(menu && tg.kind === 'daily');
+    this.drawDock(this.mode !== 'run');
     const pad2 = Math.max(14, Math.min(24, w * 0.04));
     this.muteBtn
       .setText(isMuted() ? '🔇' : '🔊')
       .setPosition(w - pad2, pad2 + 62)
       .setVisible(this.mode !== 'run');
-    this.layoutButtons();
+    this.zoneLeft.setVisible(this.mode === 'run');
+    this.zoneRight.setVisible(this.mode === 'run');
     const sv = this.server;
     const lead = sv?.top[0];
     this.serverText
@@ -1551,11 +1595,24 @@ export class Play extends Phaser.Scene {
     // messages
     this.hintText.setVisible(false);
     if (this.mode === 'ready') {
-      this.msg.setText('Hold to grab').setVisible(true);
+      const beat = 1 + 0.05 * Math.sin(this.time.now / 260);
+      this.msg.setText('HOLD ANYWHERE').setScale(beat).setVisible(true);
       this.msg2
-        .setText(`Let go to fly.\n${w > 700 ? 'Space · ← high hook · → far hook' : 'left edge: high hook · right edge: far hook'}`)
+        .setText(
+          tg.kind === 'tutorial'
+            ? 'to start your practice run'
+            : `to grab the glowing hook · let go to fly${w > 700 ? '\nSpace · ← higher hook · → farther hook' : ''}`,
+        )
         .setVisible(true);
+    } else if (this.mode === 'dead' && tg.kind === 'tutorial') {
+      this.msg.setText('Almost!').setScale(1).setVisible(true);
+      const cause = { fell: 'You fell into the street.', spiked: 'Spikes!', wall: 'You hit a wall.', hit: 'You hit something moving.', crushed: 'Look out above!', timeout: 'Out of time.' }[p.dead ?? 'fell'];
+      this.msg2.setText(`${cause}\nTap to try again. The game slows down to help.`).setVisible(true);
+    } else if (this.mode === 'won' && tg.kind === 'tutorial') {
+      this.msg.setText("You've got it! ✓").setScale(1).setVisible(true);
+      this.msg2.setText("Tap anywhere to play today's course.\nEveryone on Reddit gets the same one.").setVisible(true);
     } else if (this.mode === 'dead' && e) {
+      this.msg.setScale(1);
       const m = metres(p.maxX);
       const best = metres(this.record.bestMaxX);
       const z = zoneOf(p.x);
@@ -1565,12 +1622,14 @@ export class Play extends Phaser.Scene {
         .setText(`${cause} in Zone ${z + 1} · ${zoneName(z)}\n${m >= best ? 'new best today!' : `best ${best} m`}\n${this.rankLine()}tap to go again`)
         .setVisible(true);
     } else if (this.mode === 'dead') {
+      this.msg.setScale(1);
       const pct = Math.round((p.maxX / c.end) * 100);
       const bestPct = Math.round((this.record.bestMaxX / c.end) * 100);
       this.msg.setText(tg.kind === 'daily' ? `Level ${sectionIndexAt(c, p.x) + 1} · ${pct}%` : `${pct}%`).setVisible(true);
       const cause = { fell: 'fell into the street', spiked: 'hit spikes', wall: 'hit a wall', hit: `hit a moving hazard`, crushed: 'flattened by a billboard', timeout: 'ran out of time' }[p.dead ?? 'fell'];
       this.msg2.setText(`${cause}${tg.kind === 'daily' ? ` in ${sectionAt(c, p.x)}` : ''}\nbest ${Math.min(100, bestPct)}%  ·  tap to go again`).setVisible(true);
     } else if (this.mode === 'won') {
+      this.msg.setScale(1);
       const score = p.tick - p.stars * STAR_BONUS_TICKS;
       const d = score - this.daily.parTicks;
       const vs = tg.kind === 'test' ? '' : `  ·  ${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))} vs ${tg.kind === 'level' ? 'creator' : 'par'}`;
@@ -1585,8 +1644,9 @@ export class Play extends Phaser.Scene {
     } else {
       this.msg.setVisible(false);
       this.msg2.setVisible(false);
-      if (this.totalAttempts < HINT_ATTEMPTS) this.drawHints(pos);
+      if (this.totalAttempts < HINT_ATTEMPTS && this.target.kind !== 'tutorial') this.drawHints(pos);
     }
+    this.drawCoach(pos);
   }
 
   // ---------------------------------------------------------------- events, levels, effects
@@ -1700,7 +1760,7 @@ export class Play extends Phaser.Scene {
     const n = c.sections.length;
     const mw = Math.min(w - 84, 460);
     const x0 = (w - mw) / 2;
-    const y = Math.max(h * 0.48 + 215, h - 110);
+    const y = h - DOCK_H - 10 - 92; // just above the dock
     const bestX = this.record.bestMaxX;
     const finished = this.record.bestScore !== null;
     const levelEnd = (i: number): number => (c.sections[i + 1]?.from ?? 1) * c.end;
@@ -1734,8 +1794,7 @@ export class Play extends Phaser.Scene {
     const next = c.sections[current];
     this.mapCaption
       .setText(
-        (next ? `Next: Level ${current + 1} · ${next.name}` : 'All levels cleared! Chase the par time.') +
-          `   ·   ★ ${this.record.starsFound.length}/${totalStars} found today`,
+        (next ? `Next: Level ${current + 1} · ${next.name}` : 'All cleared! Chase par') + `  ·  ★ ${this.record.starsFound.length}/${totalStars}`,
       )
       .setPosition(w / 2, y + 50)
       .setWordWrapWidth(w - 40);
@@ -1787,6 +1846,56 @@ export class Play extends Phaser.Scene {
       hg.fillStyle(THEME.hook, 0.25).fillCircle(hx, hy, 10 * this.zoom);
       hg.fillStyle(THEME.hook, 0.9).fillCircle(hx, hy, 3.5 * this.zoom);
     }
+  }
+
+  /** Practice run: the tip for this part of the course, and a big prompt + finger at the right moment. */
+  private drawCoach(pos: Pt): void {
+    const tut = this.target.kind === 'tutorial';
+    const tip = tut ? [...TUTORIAL_TIPS].reverse().find((t) => this.p.x >= t.x) : undefined;
+    this.tipText.setText(tip?.text ?? '').setVisible(tut && this.mode === 'run' && !!tip);
+    if (this.mode === 'ready') {
+      // a finger pressing down, just above the dock: "hold anywhere"
+      const g = this.hud;
+      const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 200);
+      const fx = this.scale.width / 2;
+      const fy = this.msg2.y + this.msg2.height + 34;
+      g.fillStyle(0xffffff, 0.08 + pulse * 0.18).fillCircle(fx, fy + 12, 22 + pulse * 10);
+      g.fillStyle(0xffffff, 0.95).fillRoundedRect(fx - 8, fy - 12 + pulse * 6, 16, 36, 8);
+      return;
+    }
+    if (!tut || this.mode !== 'run' || !this.prompt) return;
+    const view = this.worldCam.worldView;
+    const toScreen = (x: number, y: number): Pt => ({ x: (x - view.x) * this.zoom, y: (y - view.y) * this.zoom });
+    const c = this.course;
+    const p = this.p;
+    const g = this.hud;
+    const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 110);
+    let at: Pt;
+    let label: string;
+    if (this.prompt === 'hold') {
+      const h = c.hooks[hookOptions(c, p).auto];
+      at = h ? toScreen(hookX(h, p.tick), h.y) : toScreen(pos.x, pos.y);
+      label = 'HOLD!';
+      g.lineStyle(4, 0xffd84a, 0.6 + pulse * 0.4).strokeCircle(at.x, at.y, (22 + pulse * 8) * this.zoom);
+    } else if (this.prompt === 'release') {
+      at = toScreen(pos.x, pos.y);
+      label = 'LET GO!';
+    } else {
+      at = toScreen(pos.x, pos.y);
+      label = 'TAP TO HOP!';
+    }
+    this.hintText
+      .setText(label)
+      .setColor(this.prompt === 'release' ? THEME.good : THEME.gold)
+      .setFontSize(26 + pulse * 4)
+      .setPosition(at.x, at.y - 46 * this.zoom - 10)
+      .setVisible(true);
+    // a finger at the bottom of the screen: down = hold, up = let go
+    const fx = this.scale.width / 2;
+    const fy = this.scale.height - 120;
+    const down = this.prompt !== 'release';
+    g.fillStyle(0xffffff, down ? 0.18 + pulse * 0.2 : 0.1).fillCircle(fx, fy + 10, down ? 34 : 26);
+    g.fillStyle(0xffffff, 0.95).fillRoundedRect(fx - 9, fy - 14 + (down ? 8 : -6), 18, 40, 9);
   }
 
   /** First attempts only: "Hold!" near the target, "Let go!" on the upswing. */
