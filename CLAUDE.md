@@ -105,6 +105,12 @@ src/
 - Client streams: one heavy job per frame (a zone or a 1024-px chunk); chunks 0–2 stay baked for instant restarts, far ones are destroyed with their textures.
 - `daily courses are unchanged` test pins fingerprints of the daily generator output: any change to solver/step that alters dailies fails it.
 
+## Daily post, feed card, reports (Nov 23)
+- devvit.json `scheduler.tasks.daily-post` (cron `0 0 * * *`, UTC) → /internal/scheduler/daily-post → `runDailyPost` (shared/service/daily-post.ts). Idempotent via `dailypost:{day}`; `dailypost:latest` = previous post to unpin. Title has date + twist; postData `{kind:'daily', day}`; app comment recaps yesterday; pin is best effort (needs the app to be a mod). Install trigger and the mod menu item call the same function.
+- GET /api/splash → feed card chips (#1 today, endless #1, deadliest level, your streak/rank). Max 4 chips; compact CSS under 400 px height.
+- Pixel-art reports: POST /api/report-art {username}; one per reporter (`artrep:{target}:{reporter}`), count in hash `artreports`, `artblock:{user}` after ART_REPORT_LIMIT (3) → `looksFor` sends useArt:false. Reporter hides it locally at once (`hookline:hiddenArtists`).
+- Client builds without source maps (vite.config.ts); server keeps them for readable logs.
+
 ## Roadmap decisions (Nov 22)
 - Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).
 - Community levels: build → clear it yourself (server replays your clear) → publish as its own Reddit post; the post title is the level name. Two boards: fastest on the daily, and "hardest level" = lowest clear rate (min 20 attempts from 5+ players, creator's runs excluded).

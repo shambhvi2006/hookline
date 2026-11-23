@@ -1,30 +1,40 @@
-## Devvit Phaser Starter
+# Hookline
 
-A starter to build web applications on Reddit's developer platform
+**Hold to grab. Let go to fly.** A one-button swinging game that runs inside Reddit posts. A new course across the city every day, the same for everyone. Built for Reddit's Game of the Day Hackathon 2026 on Devvit Web.
 
-- [Devvit](https://developers.reddit.com/): A way to build and deploy immersive games on Reddit
-- [Vite](https://vite.dev/): For compiling the webView
-- [Phaser](https://phaser.io/): 2D game engine
-- [Hono](https://hono.dev/): For backend logic
-- [TypeScript](https://www.typescriptlang.org/): For type safety
+- **Daily course:** six levels generated from the date, with a daily twist (wind, low gravity, blackout, rush hour, star shower). Race ghosts of your best run and today's top players; the graveyard shows where everyone died.
+- **Endless:** one endless city per day that gets harder the further you go. Daily distance board.
+- **Community levels:** build a level, clear it yourself to publish it as its own Reddit post. Fastest and hardest boards.
+- **Daily post:** posted automatically at 00:00 UTC with a recap of yesterday; the feed card shows today's leaders and your streak.
+- **Your swinger:** customise it or draw your own 16×16 pixel character.
 
-## Getting Started
+Every run is re-simulated on the server from its input log (the simulation is deterministic), and every generated course and endless zone is solved by a bot before anyone sees it.
 
-> Make sure you have Node 22 downloaded on your machine before running!
+## Run it
 
-1. Run `npm create devvit@latest --template=phaser`
-2. Go through the installation wizard. You will need to create a Reddit account and connect it to Reddit developers
-3. Copy the command on the success page into your terminal
+Needs Node 24.
 
-## Commands
+```bash
+npm install
+npm run dev        # playtest on your test subreddit (see devvit.json "dev")
+```
 
-- `npm run dev`: Starts a development server where you can develop your application live on Reddit.
-- `npm run build`: Builds your client and server projects
-- `npm run deploy`: Uploads a new version of your app
-- `npm run launch`: Publishes your app for review
-- `npm run login`: Logs your CLI into Reddit
-- `npm run type-check`: Type checks, lints, and prettifies your app
+Local preview without Reddit (no server features):
 
-## Credits
+```bash
+npm run build
+python3 -m http.server 5174 --directory dist/client   # open http://localhost:5174/game.html
+```
 
-Thanks to the Phaser team for [providing a great template](https://github.com/phaserjs/template-vite-ts)!
+Checks: `npm run test:types`, `npm run lint`, `npm run test:unit`. Print a day's course: `npm run course -- 2026-11-23`.
+
+## Layout
+
+- `src/shared/sim/`: deterministic physics, course generator, solver bot, endless city, community level format
+- `src/shared/service/`: server game logic over a small KV interface (unit-tested with an in-memory KV)
+- `src/server/`: Hono routes, Redis adapter, Reddit calls (posts, comments, scheduler)
+- `src/client/`: Phaser scenes (game, swinger creator, level builder, leaderboards) and the feed card
+
+Design notes: `SPEC.md`, `CLAUDE.md`. Submission draft: `DEVPOST.md`.
+
+Made with Phaser, Hono, Vite and TypeScript. All art is drawn in code.

@@ -1,0 +1,93 @@
+# Hookline: Devpost submission draft
+
+> Fill in the `TODO` links before submitting. Everything else is ready to paste.
+
+**Tagline:** Hold to grab. Let go to fly. A new swinging course across the city every day, the same for everyone on Reddit.
+
+**Links**
+- Play: TODO (demo post on the test subreddit)
+- Video (2–3 min): TODO
+- App listing: TODO (developers.reddit.com)
+- Code: TODO
+
+---
+
+## Inspiration
+
+We wanted a game you understand in one second and keep playing for weeks. One button, one rope, one city skyline. The Reddit part came from a simple idea: if everyone swings through exactly the same course today, then every comment, every ghost and every death means something to everyone else in the thread.
+
+## What it does
+
+**Hookline** is a one-button swinging game played inside a Reddit post.
+
+- **Hold to grab, let go to fly.** Your swinger grapples the nearest hook drone, swings, and flies when you release. Tap the left or right edge to choose a *high* or *far* hook instead. Land on rooftops, then tap to hop back up. Touching a wall, spikes or the street ends the run, and a tap restarts in under 300 ms.
+- **A new course every day, the same for everyone.** Six levels from *Warm-up* to *The Gauntlet*, generated from the date. Each day also has a **twist**: wind storm, low gravity, blackout, rush hour, star shower or calm night. Stars take half a second off your time, and boost rings fling you forward. Wrecking balls, drones, bird flocks, fans and falling billboards get in the way.
+- **Race the subreddit.** You race your own best ghost, the par ghost, and the ghosts of today's top two players. Split gates tell you whether you're ahead. A **graveyard** heat map on the progress bar shows where everyone died today.
+- **Endless mode.** One endless city per day, the same for everyone. It is built zone by zone as you swing and gets meaner the further you go. The daily board ranks distance. A flag marks your best, and fireworks go off when you pass it.
+- **Community levels.** Build a level from hooks, rooftops, spikes, stars, boosts and hazards. To publish it you have to clear it yourself, and the server re-plays your clear before accepting it. Each level becomes **its own Reddit post** titled with its name. Every level has a fastest board, and there's a **Hardest level** board ranked by the lowest clear rate (at least 20 runs from 5+ players, creator's runs excluded).
+- **A daily post that runs itself.** At midnight UTC the app posts the new course with the date and twist. It comments with yesterday's podium, the endless #1, the deadliest level and the player count, and pins the new post. The feed card shows today's #1, the endless leader, the deadliest level and your streak.
+- **Make your own swinger.** Body, colours, pattern, face, headwear, rope and trail, plus a **16×16 pixel editor** to draw your own character. Your look follows you onto every board and ghost. Any player can hide or report other players' drawings.
+
+## How we built it
+
+- **Devvit Web** (inline splash + expanded game entry points, Redis, Scheduler, `submitCustomPost`, app comments), **Phaser** for rendering, **Hono** for the server, **TypeScript** end to end.
+- **A deterministic simulation shared by client and server.**
+  - The game runs on a fixed 1/120 s timestep with a seeded RNG.
+  - It never uses `Math.sin`/`cos`/`atan2`/`hypot`, because their results can differ between V8 and iOS JavaScriptCore. We wrote an exact sine from IEEE-safe operations instead, and a unit test enforces the rule.
+  - The client only sends its **input log**. The server re-plays it on its own copy of the course and stores only the result it computed itself, so leaderboards can't be faked by editing a time.
+- **Generated courses are solvable by construction.**
+  - The generator lays out hooks, then a solver bot (a depth-first search over hook choice, grab timing and release angle) finds a path through them. That path is the *par line*.
+  - Buildings, spikes and hazards are placed a set clearance away from the par line, and moving hazards are phase-timed so the par run slips past them. The par run is then replayed against the finished course to prove it still works.
+  - Difficulty is how far you can stray from that line. We tuned it with noisy bots of random skill: about 18% of them finish an average day.
+- **The endless city uses the same idea, streamed.**
+  - The solver resumes from any state and extends the par line one zone ahead of the buildings.
+  - It hands over to the next zone only right after a release that it followed with another grab, so a zone never starts from a doomed jump. If a stretch can't be solved, the unused hooks are laid out again, easier.
+  - Nothing near the player ever changes, so the server rebuilds the identical city to verify a run.
+- **Built for phones.** One thumb, touch targets of 44 px or more, portrait first. Static world art is baked into 1024-px chunk textures, and endless streams and frees them one per frame. The client bundle is 1.5 MB (382 KB gzipped).
+- **All art is drawn in code.** The skyline, neon windows, hook drones, hazards and every swinger are drawn with Phaser Graphics. There are no image files and no AI-generated art.
+
+## Challenges we ran into
+
+- **Determinism across devices.** Float trigonometry isn't guaranteed to match across JavaScript engines, so we kept it out of the simulation and wrote our own exact sine. A test pins fingerprints of generated courses, so any change that would alter a past day's course fails the build.
+- **Endless without backtracking.** Our first endless generator often got stuck where one zone handed off to the next: within its look-ahead the solver happily "finished" with one long jump into nothing. Requiring a release followed by a real grab at the hand-off, plus the easier re-layout fallback, took 30 test cities from frequent dead ends to none.
+- **Fair hazards.** A wrecking ball on a long chain can reach the par line seconds away from where it hangs. Checking hazards against every moment the par line is within reach (not a fixed time window) fixed rare unfair deaths.
+
+## Accomplishments we're proud of
+
+- Every course and every endless zone is **provably beatable**, and every score is **verified by the server**.
+- A complete daily loop that runs with nobody tending it: post, recap, pin, feed card, streaks.
+- Community levels that are guaranteed clearable, since you can't publish what you can't beat.
+
+## What we learned
+
+The strongest daily-game hook is *shared context*. The same course for everyone turns a leaderboard into a conversation. And determinism is a feature you design for from the first line, not something you bolt on.
+
+## What's next for Hookline
+
+- More worlds (themes for the city).
+- Sound and music.
+- A one-tap "share my time" comment.
+- Live "N players swinging now" using Devvit Realtime.
+
+---
+
+## How Hookline fits the judging criteria
+
+**Delightful UX**
+- One button, playable within a second, with the how-to cards shown once.
+- Instant restarts and a camera that always shows the next hook.
+- Hint arrows for off-screen hooks, plus "Hold!", "Let go!" and "Tap to hop!" tips on your first runs.
+
+**Polish**
+- Sunset-to-night sky over each run, parallax skyline, fake-3D rooftops, foreground power lines.
+- Level banners, a level map and stars. Surprise moments: a passing train, searchlights, fireworks.
+- Everything is code-drawn in one flat neon style.
+
+**Reddit-y**
+- The same course for everyone, ghosts of other players, and a graveyard of where people died.
+- An automatic daily post with an app recap comment, and community levels published as their own posts.
+- A "Hardest level" board, players' own pixel art, and a feed card with today's leaders and your streak.
+
+**Daily content**
+- A new generated course and twist every day, and a new endless city every day.
+- New community levels every day, plus streaks and a daily recap.
