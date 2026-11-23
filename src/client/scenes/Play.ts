@@ -1133,7 +1133,9 @@ export class Play extends Phaser.Scene {
 
     for (const l of this.layers) {
       l.sprite.tilePositionX = view.x * l.factor;
-      l.sprite.y = h * l.anchor - vy * l.factor * 0.6;
+      // whole pixels only: at a fractional y the tile's wrapped bottom row (solid buildings)
+      // bleeds into its top edge and draws a thin dark line across the sky
+      l.sprite.y = Math.round(h * l.anchor - vy * l.factor * 0.6);
     }
   }
 
