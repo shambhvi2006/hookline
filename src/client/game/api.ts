@@ -36,6 +36,9 @@ const call = async <T extends { type: string }>(path: string, type: T['type'], i
   }
 };
 
+export const reportArt = (username: string): Promise<{ type: 'report'; hidden: boolean } | null> =>
+  call<{ type: 'report'; hidden: boolean }>('/api/report-art', 'report', { method: 'POST', body: JSON.stringify({ username }) });
+
 export const fetchSplash = (): Promise<SplashResponse | null> => call<SplashResponse>('/api/splash', 'splash');
 
 export const fetchToday = (): Promise<TodayResponse | null> => call<TodayResponse>('/api/today', 'today');

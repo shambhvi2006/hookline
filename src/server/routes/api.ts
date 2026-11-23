@@ -15,7 +15,7 @@ import type {
   RunResponse,
   TodayResponse,
 } from '../../shared/api';
-import { RunRejected, getLeaderboard, getLook, getToday, saveLook, submitRun } from '../../shared/service/service';
+import { RunRejected, getLeaderboard, getLook, getToday, reportArt, saveLook, submitRun } from '../../shared/service/service';
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
 import { getEndless, getEndlessBoard, submitEndlessRun } from '../../shared/service/endless';
 import { getSplash } from '../../shared/service/daily-post';
@@ -76,6 +76,17 @@ api.post('/look', async (c) => {
     if (e instanceof RunRejected) return fail(c, 400, e.message);
     console.error('look failed', e);
     return fail(c, 500, 'could not save look');
+  }
+});
+
+api.post('/report-art', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to report');
+  try {
+    const body: unknown = await c.req.json();
+    return c.json(await reportArt(redisKV, user, body));
+  } catch (e) {
+    return rejected(c, e, 'report');
   }
 });
 

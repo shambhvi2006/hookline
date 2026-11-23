@@ -27,7 +27,13 @@ const K = {
   look: (user: string) => `look:${user}`,
   streak: (user: string) => `streak:${user}`,
   bestRank: (user: string) => `bestrank:${user}`,
+  artReport: (target: string, reporter: string) => `artrep:${target}:${reporter}`,
+  artReports: 'artreports',
+  artBlocked: (user: string) => `artblock:${user}`,
 };
+
+/** Distinct players who must report a drawing before it is hidden for everyone. */
+export const ART_REPORT_LIMIT = 3;
 
 // The daily course is deterministic; cache it per server instance.
 const courseCache = new Map<string, DailyCourse>();
@@ -77,8 +83,25 @@ const rankOf = async (kv: KV, day: string, user: string): Promise<number | null>
 
 export const looksFor = async (kv: KV, users: string[]): Promise<(Look | null)[]> => {
   if (users.length === 0) return [];
-  const raw = await kv.mGet(users.map(K.look));
-  return raw.map((s) => parseLook(parseJson(s)));
+  const [raw, blocked] = await Promise.all([kv.mGet(users.map(K.look)), kv.mGet(users.map(K.artBlocked))]);
+  return raw.map((s, i) => {
+    const look = parseLook(parseJson(s));
+    // a drawing reported by enough players is never sent to anyone again
+    return look && blocked[i] ? { ...look, useArt: false } : look;
+  });
+};
+
+/** Report another player's pixel drawing. One report per reporter; enough reports hide it. */
+export const reportArt = async (kv: KV, reporter: string, body: unknown): Promise<{ type: 'report'; hidden: boolean }> => {
+  const target = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).username : null;
+  if (typeof target !== 'string' || !/^[A-Za-z0-9_-]{1,32}$/.test(target)) throw new RunRejected('bad username');
+  if (target === reporter) throw new RunRejected("you can't report yourself");
+  if (!(await kv.get(K.artReport(target, reporter)))) {
+    await kv.set(K.artReport(target, reporter), '1');
+    const n = await kv.hIncrBy(K.artReports, target, 1);
+    if (n >= ART_REPORT_LIMIT) await kv.set(K.artBlocked(target), '1');
+  }
+  return { type: 'report', hidden: !!(await kv.get(K.artBlocked(target))) };
 };
 
 // ---------------------------------------------------------------- today
@@ -228,9 +251,9 @@ export const readBoard = async (
   if (user) {
     me = rows.find((r) => r.username === user) ?? null;
     if (!me) {
-      const [r, best, look] = await Promise.all([kv.zRank(boardKey, user), kv.get(bestKey(user)), kv.get(K.look(user))]);
+      const [r, best, [look]] = await Promise.all([kv.zRank(boardKey, user), kv.get(bestKey(user)), looksFor(kv, [user])]);
       const b = parse(best);
-      if (r !== undefined && b) me = { rank: r + 1, username: user, score: b.score, stars: b.stars, look: parseLook(parseJson(look)) };
+      if (r !== undefined && b) me = { rank: r + 1, username: user, score: b.score, stars: b.stars, look: look ?? null };
     }
   }
   return { rows, me, players: await kv.zCard(boardKey) };

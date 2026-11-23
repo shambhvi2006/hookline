@@ -28,7 +28,7 @@ import {
 import type { Choice, Course, DailyCourse, PlayerState } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
-import { emptyDay, hasSeenHowTo, loadDay, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
+import { emptyDay, hasSeenHowTo, loadDay, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
 import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postRun } from '../game/api';
@@ -186,6 +186,7 @@ export class Play extends Phaser.Scene {
   private recordKey: string | null = null;
   private levelsBtn!: Phaser.GameObjects.Text;
   private hideArt = false;
+  private hiddenArtists: string[] = [];
   private splitUntil = 0;
   private starText!: Phaser.GameObjects.Text;
   private twistText!: Phaser.GameObjects.Text;
@@ -357,6 +358,7 @@ export class Play extends Phaser.Scene {
     this.serverText = text(13, THEME.hud, '700').setOrigin(0.5, 0).setAlign('center');
     this.tagTexts = [0, 1].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
     this.hideArt = loadHideArt();
+    this.hiddenArtists = loadHiddenArtists();
     this.howBtn.on('pointerup', () => {
       if (this.mode === 'ready') this.scene.start('HowTo');
     });
@@ -550,9 +552,9 @@ export class Play extends Phaser.Scene {
     });
   }
 
-  private viewLook(l: Look | null): Look {
+  private viewLook(l: Look | null, user?: string): Look {
     const look = l ?? PAR_LOOK;
-    return this.hideArt ? { ...look, useArt: false } : look;
+    return this.hideArt || (user && this.hiddenArtists.includes(user)) ? { ...look, useArt: false } : look;
   }
 
   // ---------------------------------------------------------------- input
@@ -1184,7 +1186,7 @@ export class Play extends Phaser.Scene {
     if (par) drawSwinger(g, PAR_LOOK, par.x, par.y, pose(1), FIGURE_SCALE, 0.3);
     this.others.forEach((o, i) => {
       const q = this.ghostAt(o.path, ghostTick, alpha);
-      if (q) drawSwinger(g, this.viewLook(o.look), q.x, q.y, pose(1), FIGURE_SCALE, 0.35);
+      if (q) drawSwinger(g, this.viewLook(o.look, o.username), q.x, q.y, pose(1), FIGURE_SCALE, 0.35);
       const tag = this.tagTexts[i];
       if (tag) {
         const on = !!q && this.mode !== 'dead' && q.x > view.x && q.x < view.right;

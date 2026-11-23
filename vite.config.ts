@@ -7,6 +7,8 @@ export default defineConfig({
       client: {
         build: {
           chunkSizeWarningLimit: 2000,
+          // players never need source maps; they were 11 MB of the upload
+          sourcemap: false,
         },
       },
     }),

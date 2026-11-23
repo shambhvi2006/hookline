@@ -117,6 +117,16 @@ export const saveServerProgress = (bestRank: number | null, streak: number): voi
 export const loadHideArt = (): boolean => read('hookline:hideArt') === true;
 export const saveHideArt = (v: boolean): void => write('hookline:hideArt', v);
 
+/** Players whose drawings you reported: always shown as their plain swinger for you. */
+export const loadHiddenArtists = (): string[] => {
+  const v = read('hookline:hiddenArtists');
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(-500) : [];
+};
+export const hideArtist = (user: string): void => {
+  const list = loadHiddenArtists();
+  if (!list.includes(user)) write('hookline:hiddenArtists', [...list, user]);
+};
+
 export const recordRun = (today: string, finished: boolean): void => {
   const s = loadStored();
   if (finished) s.finishes++;

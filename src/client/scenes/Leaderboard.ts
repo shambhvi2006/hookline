@@ -1,8 +1,8 @@
 import * as Phaser from 'phaser';
 import type { LeaderboardResponse, LeaderboardRow } from '../../shared/api';
 import { DEFAULT_LOOK } from '../../shared/swinger';
-import { fetchEndlessBoard, fetchLeaderboard, fetchLevelBoard } from '../game/api';
-import { loadHideArt, saveHideArt } from '../game/storage';
+import { fetchEndlessBoard, fetchLeaderboard, fetchLevelBoard, reportArt } from '../game/api';
+import { hideArtist, loadHiddenArtists, loadHideArt, saveHideArt } from '../game/storage';
 import { drawSwinger } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
 
@@ -23,6 +23,9 @@ export class Leaderboard extends Phaser.Scene {
   private hideArt = false;
   private levelId: string | null = null;
   private endless = false;
+  private hiddenArtists: string[] = [];
+  /** ⚑ report buttons, one per row (null where there's no drawing to report) */
+  private flags: (Phaser.GameObjects.Text | null)[] = [];
 
   constructor() {
     super('Leaderboard');
@@ -36,6 +39,8 @@ export class Leaderboard extends Phaser.Scene {
     this.scroll = 0;
     this.rowTexts = [];
     this.hideArt = loadHideArt();
+    this.hiddenArtists = loadHiddenArtists();
+    this.flags = [];
     const res = Math.min(window.devicePixelRatio || 1, 2);
     const text = (size: number, color: string, weight = '700'): Phaser.GameObjects.Text =>
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(3);
@@ -57,6 +62,11 @@ export class Leaderboard extends Phaser.Scene {
       const moved = this.drag ? Math.abs(p.y - this.drag.y) > 8 : false;
       this.drag = null;
       if (moved) return;
+      const flag = this.flags.findIndex((f) => f?.visible && f.getBounds().contains(p.x, p.y));
+      if (flag >= 0) {
+        this.report(flag);
+        return;
+      }
       if (this.back.getBounds().contains(p.x, p.y)) this.scene.start('Play');
       else if (this.hideBtn.getBounds().contains(p.x, p.y)) {
         this.hideArt = !this.hideArt;
@@ -76,13 +86,33 @@ export class Leaderboard extends Phaser.Scene {
     });
   }
 
+  /** Hides that player's drawing for you right away and reports it (enough reports hide it for everyone). */
+  private report(i: number): void {
+    const row = this.allRows()[i];
+    const f = this.flags[i];
+    if (!row || !f || this.hiddenArtists.includes(row.username)) return;
+    hideArtist(row.username);
+    this.hiddenArtists.push(row.username);
+    f.setText('reported').setColor(THEME.hudMuted).setFontSize(11);
+    void reportArt(row.username);
+  }
+
+  private allRows(): LeaderboardRow[] {
+    const all = [...this.rows()];
+    const me = this.board?.me;
+    if (me && !all.some((r) => r.username === me.username)) all.push(me);
+    return all;
+  }
+
   private rows(): LeaderboardRow[] {
     return this.board?.rows ?? [];
   }
 
   private buildRows(): void {
     for (const r of this.rowTexts) for (const t of r) t.destroy();
+    for (const f of this.flags) f?.destroy();
     this.rowTexts = [];
+    this.flags = [];
     const res = Math.min(window.devicePixelRatio || 1, 2);
     const mk = (size: number, color: string, weight = '700') =>
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(2);
@@ -97,6 +127,16 @@ export class Leaderboard extends Phaser.Scene {
         mk(16, THEME.hud, '800').setText(this.endless ? `${r.score} m` : `${fmt(r.score)}s`).setOrigin(1, 0.5),
         mk(12, THEME.gold, '700').setText(r.stars ? `★${r.stars}` : '').setOrigin(1, 0.5),
       ]);
+      const reportable = !mine && !!r.look?.useArt;
+      const hidden = this.hiddenArtists.includes(r.username);
+      this.flags.push(
+        reportable
+          ? mk(hidden ? 11 : 17, hidden ? THEME.hudMuted : THEME.hud, '700')
+              .setText(hidden ? 'reported' : '⚑')
+              .setOrigin(0.5)
+              .setPadding(16, 14, 16, 14) // ≥ 44 px touch target
+          : null,
+      );
     }
     this.layout();
   }
@@ -162,17 +202,22 @@ export class Leaderboard extends Phaser.Scene {
       const vis = y + ROW_H > top && y < bottom;
       const texts = this.rowTexts[i] ?? [];
       for (const tx of texts) tx.setVisible(vis);
+      this.flags[i]?.setVisible(vis);
       if (!vis) return;
       const mine = r.username === meName;
       g.fillStyle(mine ? 0x3a3270 : i % 2 ? 0x161b44 : 0x1a2050, 1).fillRoundedRect(12, y + 3, w - 24, ROW_H - 6, 12);
       if (mine) g.lineStyle(2, 0xffd84a, 0.9).strokeRoundedRect(12, y + 3, w - 24, ROW_H - 6, 12);
       const look = r.look ?? DEFAULT_LOOK;
-      drawSwinger(g, this.hideArt && !mine ? { ...look, useArt: false } : look, 78, y + ROW_H / 2 + 2, { tilt: 0, facing: 1, holding: false, t }, 1.15);
+      const plain = !mine && (this.hideArt || this.hiddenArtists.includes(r.username));
+      drawSwinger(g, plain ? { ...look, useArt: false } : look, 78, y + ROW_H / 2 + 2, { tilt: 0, facing: 1, holding: false, t }, 1.15);
       const [rank, name, time, stars] = texts;
       rank?.setPosition(38, y + ROW_H / 2);
       name?.setPosition(104, y + ROW_H / 2);
       time?.setPosition(w - 26, y + ROW_H / 2 - 7);
       stars?.setPosition(w - 26, y + ROW_H / 2 + 12);
+      this.flags[i]?.setPosition(w - 118, y + ROW_H / 2);
+      // crop is in texture pixels (text renders at devicePixelRatio): leave room for ⚑ and the time
+      if (name) name.setCrop(0, 0, Math.max(40, w - 104 - (this.flags[i] ? 150 : 100)) * name.style.resolution, 40 * name.style.resolution);
     });
     // fade the list under the header and footer
     g.fillStyle(THEME.skyTop, 1).fillRect(0, 0, w, top - 4);
