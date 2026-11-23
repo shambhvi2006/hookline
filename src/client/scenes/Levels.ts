@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import type { LevelListResponse, LevelSort, LevelSummary } from '../../shared/api';
 import { fetchLevel, fetchLevels } from '../game/api';
 import { FONT, THEME } from '../game/theme';
+import { sfx } from '../game/sfx';
 
 // Community levels: browse (new / hardest / most played), open one, or go build your own.
 // Also the loader for a level's own Reddit post (started with { openId }).
@@ -71,10 +72,12 @@ export class Levels extends Phaser.Scene {
     this.drag = null;
     if (moved || this.opening) return;
     if (this.back.getBounds().contains(p.x, p.y)) {
+      sfx.click();
       this.scene.start('Play', { target: { kind: 'daily' } });
       return;
     }
     if (this.build.getBounds().contains(p.x, p.y)) {
+      sfx.click();
       this.scene.start('Builder');
       return;
     }
@@ -90,7 +93,10 @@ export class Levels extends Phaser.Scene {
     if (p.y < this.listTop() || p.y > this.listBottom()) return;
     const i = Math.floor((p.y - this.listTop() + this.scroll) / ROW_H);
     const row = this.rows()[i];
-    if (row) void this.open(row.id);
+    if (row) {
+      sfx.click();
+      void this.open(row.id);
+    }
   }
 
   private reload(): void {

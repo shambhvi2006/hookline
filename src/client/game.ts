@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { context } from '@devvit/web/client';
 import { setBootLevel } from './game/levelStore';
+import { unlock } from './game/sfx';
 import { Builder } from './scenes/Builder';
 import { Creator } from './scenes/Creator';
 import { HowTo } from './scenes/HowTo';
@@ -26,6 +27,8 @@ document.addEventListener('DOMContentLoaded', () => {
   // a community level's own post opens straight into that level
   setBootLevel(postLevelId());
   const game = new Phaser.Game(config);
+  // audio may only start from a user gesture: any first tap or key unlocks it
+  for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) document.addEventListener(ev, unlock, { capture: true, passive: true });
 
   // local debugging only (never on reddit.com)
   if (location.hostname === 'localhost') Object.assign(window, { __hookline: game });

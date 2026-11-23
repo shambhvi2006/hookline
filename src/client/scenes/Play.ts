@@ -36,6 +36,7 @@ import type { EndlessResponse, TodayResponse } from '../../shared/api';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
+import { isMuted, setMuted, setWind, sfx, unlock } from '../game/sfx';
 import { TWIST_INFO, drawDrop, drawMover, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
 
 type Mode = 'ready' | 'run' | 'dead' | 'won';
@@ -213,6 +214,7 @@ export class Play extends Phaser.Scene {
   private decor: (bi: number) => { lit: number; kind: number; at: number } = () => ({ lit: 0, kind: 0, at: 0 });
   private passedBest = false;
   private bestTag!: Phaser.GameObjects.Text;
+  private muteBtn!: Phaser.GameObjects.Text;
 
   constructor() {
     super('Play');
@@ -326,6 +328,7 @@ export class Play extends Phaser.Scene {
       .setBackgroundColor('#2a2f6a')
       .setInteractive({ useHandCursor: true });
     this.leaderBtn.on('pointerup', () => {
+      sfx.click();
       if (this.mode === 'run') return;
       const tg = this.target;
       if (tg.kind === 'level') this.scene.start('Leaderboard', { levelId: tg.info.id });
@@ -341,6 +344,7 @@ export class Play extends Phaser.Scene {
       .setBackgroundColor('#ffd84a')
       .setInteractive({ useHandCursor: true });
     this.levelsBtn.on('pointerup', () => {
+      sfx.click();
       if (this.mode === 'run') return;
       if (this.target.kind === 'endless') this.scene.start('Play', { target: { kind: 'daily' } });
       else this.scene.start(this.target.kind === 'test' ? 'Builder' : 'Levels');
@@ -352,17 +356,31 @@ export class Play extends Phaser.Scene {
       .setBackgroundColor('#2fe0b0')
       .setInteractive({ useHandCursor: true });
     this.endlessBtn.on('pointerup', () => {
+      sfx.click();
       if (this.mode === 'ready') this.scene.start('Play', { target: { kind: 'endless' } });
     });
     this.bestTag = text(11, THEME.gold, '800').setOrigin(0.5, 1);
+    this.muteBtn = text(18, THEME.hud, '700')
+      .setOrigin(1, 0)
+      .setPadding(12, 10, 12, 10) // ≥ 44 px touch target
+      .setBackgroundColor('#2a2f6a')
+      .setShadow(0, 0, '#000', 0)
+      .setInteractive({ useHandCursor: true });
+    this.muteBtn.on('pointerup', () => {
+      if (this.mode === 'run') return;
+      setMuted(!isMuted());
+      sfx.click();
+    });
     this.serverText = text(13, THEME.hud, '700').setOrigin(0.5, 0).setAlign('center');
     this.tagTexts = [0, 1].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
     this.hideArt = loadHideArt();
     this.hiddenArtists = loadHiddenArtists();
     this.howBtn.on('pointerup', () => {
+      sfx.click();
       if (this.mode === 'ready') this.scene.start('HowTo');
     });
     this.swingerBtn.on('pointerup', () => {
+      sfx.click();
       if (this.mode === 'ready') this.scene.start('Creator');
     });
 
@@ -386,6 +404,7 @@ export class Play extends Phaser.Scene {
       this.levelsBtn,
       this.endlessBtn,
       this.bestTag,
+      this.muteBtn,
       this.serverText,
       ...this.tagTexts,
       this.starText,
@@ -411,6 +430,7 @@ export class Play extends Phaser.Scene {
     this.setupInput();
     this.scale.on('resize', this.onResize, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      setWind(0);
       if (this.endless) for (const [i, img] of [...this.chunkMap]) if (i >= KEEP_CHUNKS) this.dropChunk(i, img);
       this.scale.off('resize', this.onResize, this);
       this.input.keyboard?.removeAllListeners();
@@ -562,6 +582,7 @@ export class Play extends Phaser.Scene {
   private setupInput(): void {
     this.input.addPointer(2);
     this.input.on('pointerdown', (ptr: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
+      unlock(); // browsers only start audio from a gesture
       if (over.length > 0) return; // tapped a button
       const w = this.scale.width;
       const c: Choice = ptr.x < w * EDGE_ZONE ? 'high' : ptr.x > w * (1 - EDGE_ZONE) ? 'far' : 'auto';
@@ -585,6 +606,7 @@ export class Play extends Phaser.Scene {
     };
     const kb = this.input.keyboard;
     kb?.on('keydown', (e: KeyboardEvent) => {
+      unlock();
       const c = keyChoice[e.code];
       if (!c) return;
       e.preventDefault();
@@ -651,11 +673,14 @@ export class Play extends Phaser.Scene {
     if (this.target.kind !== 'test') recordRun(this.day, p.finished);
     for (const i of p.picked)
       if (this.course.pickups[i]?.kind === 'star' && !this.record.starsFound.includes(i)) this.record.starsFound.push(i);
+    setWind(0);
     if (p.finished) {
+      sfx.finish();
       this.mode = 'won';
       const score = p.tick - p.stars * STAR_BONUS_TICKS;
       const isBest = this.record.bestScore === null || score < this.record.bestScore;
       if (isBest) {
+        if (this.record.bestScore !== null) this.time.delayedCall(450, () => sfx.newBest());
         this.record.bestScore = score;
         this.record.bestTicks = p.tick;
         this.record.bestLog = [...this.recorder.log];
@@ -664,6 +689,7 @@ export class Play extends Phaser.Scene {
       }
       this.record.bestMaxX = this.course.end;
     } else {
+      sfx.crash();
       this.mode = 'dead';
       this.record.deaths.push(Math.round(p.x));
       if (this.endless && p.maxX > this.record.bestMaxX) {
@@ -697,7 +723,9 @@ export class Play extends Phaser.Scene {
         const hold = this.holding;
         this.recorder.record(this.p.tick + 1, hold, this.choice);
         this.endless?.ensure(this.p.x); // normally already built ahead (streamEndless)
+        const was = { hook: this.p.hook, roof: this.p.onRoof };
         step(this.course, this.p, { hold, choice: this.choice });
+        this.tickSounds(was);
         this.checkSplits();
         if (this.p.dead || this.p.finished) {
           this.endRun();
@@ -707,6 +735,7 @@ export class Play extends Phaser.Scene {
       }
     }
     if (this.mode === 'run') this.runEvents();
+    setWind(this.mode === 'run' ? clamp(Math.hypot(this.p.vx, this.p.vy) / MAX_SPEED, 0, 1) : 0);
     const alpha = this.mode === 'run' ? this.acc / DT : 1;
     const pos = { x: lerp(this.prev.x, this.p.x, alpha), y: lerp(this.prev.y, this.p.y, alpha) };
     if (this.mode === 'run') {
@@ -721,6 +750,16 @@ export class Play extends Phaser.Scene {
     this.drawHud(pos);
   }
 
+  /** Sounds for what happened on this tick (grab, let go, land, hop). The sim itself stays silent. */
+  private tickSounds(was: { hook: number; roof: boolean }): void {
+    const p = this.p;
+    if (p.dead) return;
+    if (was.hook === -1 && p.hook !== -1) sfx.grab();
+    else if (was.hook !== -1 && p.hook === -1) sfx.release();
+    if (!was.roof && p.onRoof) sfx.land();
+    else if (was.roof && !p.onRoof && p.vy < -500) sfx.hop();
+  }
+
   private checkSplits(): void {
     const p = this.p;
     p.splitTicks.forEach((t, i) => {
@@ -730,6 +769,7 @@ export class Play extends Phaser.Scene {
       if (ref === undefined || ref < 0) return;
       const d = t - ref;
       const label = this.record.bestSplits ? 'vs best' : 'vs par';
+      sfx.split(d <= 0);
       this.splitText.setText(`${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))}  ${label}`);
       this.splitText.setColor(d <= 0 ? THEME.good : THEME.bad);
       this.splitUntil = this.time.now + 1300;
@@ -1477,6 +1517,11 @@ export class Play extends Phaser.Scene {
     this.leaderBtn.setVisible(tg.kind === 'daily' ? menu : (tg.kind === 'level' || tg.kind === 'endless') && (menu || ended));
     this.levelsBtn.setVisible(menu || (ended && tg.kind !== 'daily'));
     this.endlessBtn.setVisible(menu && tg.kind === 'daily');
+    const pad2 = Math.max(14, Math.min(24, w * 0.04));
+    this.muteBtn
+      .setText(isMuted() ? '🔇' : '🔊')
+      .setPosition(w - pad2, pad2 + 62)
+      .setVisible(this.mode !== 'run');
     this.layoutButtons();
     const sv = this.server;
     const lead = sv?.top[0];
@@ -1569,16 +1614,20 @@ export class Play extends Phaser.Scene {
       if (!k) continue;
       this.effects.push({ kind: 'burst', x: k.x, y: k.y, start: now, color: k.kind === 'star' ? 0xffd84a : 0x2fe0b0 });
       this.popText.setText(k.kind === 'star' ? `★ −0.5s` : 'BOOST!').setColor(k.kind === 'star' ? THEME.gold : THEME.good);
+      if (k.kind === 'star') sfx.star();
+      else sfx.boost();
       this.popAt = now;
     }
     const lvl = this.endless ? zoneOf(Math.max(0, p.x)) : sectionIndexAt(c, Math.max(0, p.x));
     if (lvl > this.level) {
       this.level = lvl;
       this.bannerAt = now;
+      sfx.level();
     }
     // endless: passing your best distance today is worth a celebration
     if (this.endless && !this.passedBest && this.record.bestMaxX > 400 && p.x > this.record.bestMaxX) {
       this.passedBest = true;
+      sfx.newBest();
       this.popText.setText('NEW BEST!').setColor(THEME.gold);
       this.popAt = now;
       for (let k = 0; k < 4; k++)
@@ -1588,6 +1637,7 @@ export class Play extends Phaser.Scene {
       if (this.fired.has(i) || p.x < e.x) return;
       this.fired.add(i);
       if (e.kind === 'fireworks') {
+        sfx.firework();
         for (let k = 0; k < 4; k++)
           this.effects.push({
             kind: 'firework',

@@ -58,6 +58,7 @@ src/
     game/extrasDraw.ts  # pickups, movers, wind, billboards, twist labels
     game/swingerDraw.ts # drawSwinger / drawRope / drawTrail / fillPoly (all code-drawn)
     game/theme.ts    # Neon Night palette (moves to shared/worlds in Phase 4)
+    game/sfx.ts      # synthesized Web Audio sound effects + speed-based wind; mute saved in localStorage
     game/storage.ts  # localStorage best run / attempts (try/catch; server takes over in Phase 6)
   shared/service/    # game service (today/run/leaderboard/look) + levels.ts (publish/list/run/boards) over a KV interface + MemoryKV; unit-tested
   server/            # Hono: index.ts, routes/api.ts (thin: context.username + service), core/redisKV.ts adapter
@@ -110,6 +111,9 @@ src/
 - GET /api/splash → feed card chips (#1 today, endless #1, deadliest level, your streak/rank). Max 4 chips; compact CSS under 400 px height.
 - Pixel-art reports: POST /api/report-art {username}; one per reporter (`artrep:{target}:{reporter}`), count in hash `artreports`, `artblock:{user}` after ART_REPORT_LIMIT (3) → `looksFor` sends useArt:false. Reporter hides it locally at once (`hookline:hiddenArtists`).
 - Client builds without source maps (vite.config.ts); server keeps them for readable logs.
+
+## Sound (Nov 23)
+- All sound is synthesized in `game/sfx.ts` (oscillators + filtered noise): no audio files. Audio unlocks on the first pointerdown/keydown/touchend (game.ts). Play derives sounds from state changes around each `step` (`tickSounds`): the sim stays silent and deterministic. Mute button (top right, hidden while running).
 
 ## Roadmap decisions (Nov 22)
 - Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).

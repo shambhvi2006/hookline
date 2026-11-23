@@ -5,6 +5,7 @@ import { fetchEndlessBoard, fetchLeaderboard, fetchLevelBoard, reportArt } from 
 import { hideArtist, loadHiddenArtists, loadHideArt, saveHideArt } from '../game/storage';
 import { drawSwinger } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
+import { sfx } from '../game/sfx';
 
 const ROW_H = 54;
 const fmt = (ticks: number): string => (ticks / 120).toFixed(2);
@@ -67,7 +68,10 @@ export class Leaderboard extends Phaser.Scene {
         this.report(flag);
         return;
       }
-      if (this.back.getBounds().contains(p.x, p.y)) this.scene.start('Play');
+      if (this.back.getBounds().contains(p.x, p.y)) {
+        sfx.click();
+        this.scene.start('Play');
+      }
       else if (this.hideBtn.getBounds().contains(p.x, p.y)) {
         this.hideArt = !this.hideArt;
         saveHideArt(this.hideArt);
@@ -91,6 +95,7 @@ export class Leaderboard extends Phaser.Scene {
     const row = this.allRows()[i];
     const f = this.flags[i];
     if (!row || !f || this.hiddenArtists.includes(row.username)) return;
+    sfx.click();
     hideArtist(row.username);
     this.hiddenArtists.push(row.username);
     f.setText('reported').setColor(THEME.hudMuted).setFontSize(11);
