@@ -6,6 +6,7 @@ import {
   VIEW_H,
   dailyCourse,
   levelCourse,
+  hashString,
   hookOptions,
   hookX,
   mulberry32,
@@ -778,9 +779,15 @@ export class Play extends Phaser.Scene {
     const lit = c.buildings.map(() => R());
     const props = c.buildings.map(() => ({ kind: Math.floor(R() * 5), at: R() }));
 
+    // Community levels all have seed 0, so their chunks are keyed by the layout itself;
+    // otherwise a later test run would reuse the buildings baked for an earlier version.
+    const world = this.target.kind === 'daily' ? `${c.seed}` : `lv${hashString(JSON.stringify([c.end, c.buildings, c.spikes]))}`;
+    if (this.target.kind !== 'daily') {
+      for (const k of this.textures.getTextureKeys()) if (k.startsWith('chunk-lv') && !k.startsWith(`chunk-${world}-`)) this.textures.remove(k);
+    }
     for (let i = 0; i < n; i++) {
       const x0 = start + i * CHUNK_W;
-      const key = `chunk-${c.seed}-${i}`;
+      const key = `chunk-${world}-${i}`;
       if (this.textures.exists(key)) {
         // already baked this session (e.g. coming back from the creator)
         this.chunks.push(this.add.image(x0, CHUNK_TOP, key).setOrigin(0, 0));
