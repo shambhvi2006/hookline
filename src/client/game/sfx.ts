@@ -15,8 +15,54 @@ let wind: { src: AudioBufferSourceNode; gain: GainNode; filter: BiquadFilterNode
 
 const now = (): number => ctx?.currentTime ?? 0;
 
+/** A tiny silent WAV: playing it through an <audio> element moves iOS into the "media" audio
+ *  session, so Web Audio isn't silenced by the ring/silent switch (it is by default). */
+const silentWav = (): string => {
+  const rate = 8000;
+  const n = 800; // 0.1 s
+  const buf = new ArrayBuffer(44 + n);
+  const v = new DataView(buf);
+  const str = (o: number, t: string) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, 'RIFF');
+  v.setUint32(4, 36 + n, true);
+  str(8, 'WAVEfmt ');
+  v.setUint32(16, 16, true);
+  v.setUint16(20, 1, true);
+  v.setUint16(22, 1, true);
+  v.setUint32(24, rate, true);
+  v.setUint32(28, rate, true);
+  v.setUint16(32, 1, true);
+  v.setUint16(34, 8, true);
+  str(36, 'data');
+  v.setUint32(40, n, true);
+  for (let i = 0; i < n; i++) v.setUint8(44 + i, 128);
+  let bin = '';
+  new Uint8Array(buf).forEach((b) => (bin += String.fromCharCode(b)));
+  return `data:audio/wav;base64,${btoa(bin)}`;
+};
+let mediaSession: HTMLAudioElement | null = null;
+
+const playAsMedia = (): void => {
+  try {
+    // Safari 17+: say it directly
+    const nav = navigator as Navigator & { audioSession?: { type: string } };
+    if (nav.audioSession) nav.audioSession.type = 'playback';
+    // older iOS: a silent looping <audio> element does the same
+    if (!mediaSession) {
+      mediaSession = new Audio(silentWav());
+      mediaSession.loop = true;
+      mediaSession.setAttribute('playsinline', '');
+      mediaSession.volume = 0.01;
+    }
+    if (mediaSession.paused) void mediaSession.play().catch(() => undefined);
+  } catch {
+    // not supported: the switch may silence sound on iPhone
+  }
+};
+
 /** Creates / resumes the audio context. Call from a user gesture (pointerdown / keydown). */
 export const unlock = (): void => {
+  if (!muted) playAsMedia();
   try {
     if (!ctx) {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
