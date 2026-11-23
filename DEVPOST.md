@@ -44,6 +44,7 @@ We wanted a game you understand in one second and keep playing for weeks. One bu
   - It hands over to the next zone only right after a release that it followed with another grab, so a zone never starts from a doomed jump. If a stretch can't be solved, the unused hooks are laid out again, easier.
   - Nothing near the player ever changes, so the server rebuilds the identical city to verify a run.
 - **Built for phones.** One thumb, touch targets of 44 px or more, portrait first. Static world art is baked into 1024-px chunk textures, and endless streams and frees them one per frame. The client bundle is 1.5 MB (382 KB gzipped).
+- **Sound is synthesized in code too.** Web Audio oscillators and filtered noise make the rope's "thwip", the landing thud, star chimes, the crash, the finish chord, and rushing air that rises with your speed. There are no audio files.
 - **All art is drawn in code.** The skyline, neon windows, hook drones, hazards and every swinger are drawn with Phaser Graphics. There are no image files and no AI-generated art.
 
 ## Challenges we ran into
@@ -65,7 +66,7 @@ The strongest daily-game hook is *shared context*. The same course for everyone 
 ## What's next for Hookline
 
 - More worlds (themes for the city).
-- Sound and music.
+- Music.
 - A one-tap "share my time" comment.
 - Live "N players swinging now" using Devvit Realtime.
 
