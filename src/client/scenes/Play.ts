@@ -33,7 +33,7 @@ import {
 import type { Choice, Course, DailyCourse, PlayerState, Prompt } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
-import { emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
+import { emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadProgress, recordAchievement, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
 import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postRun, shareResult } from '../game/api';
@@ -42,6 +42,9 @@ import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
 import { isMuted, setMuted, setWind, sfx, unlock } from '../game/sfx';
+import { MEDAL_EMOJI, medalFor, medalTarget } from '../../shared/medals';
+import { SKIES, isSkyUnlocked, loadSkyId, skyById } from '../game/skies';
+import type { CityColors, Sky } from '../game/skies';
 import { RES, uiCamera, vh, vw } from '../game/view';
 import { TWIST_INFO, drawDrop, drawMover, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
 
@@ -104,13 +107,8 @@ const mixColor = (a: number, b: number, t: number): number => {
   return m(16) | m(8) | m(0);
 };
 
-/** Sky keyframes for the run: sunset → dusk → night (progress 0 → 1). */
-const SKY = [
-  { at: 0, top: 0x2b2a6b, bottom: 0xff8a5c, haze: 0xff6f61 },
-  { at: 0.45, top: 0x161447, bottom: 0x7a2f6e, haze: 0x6b2a6e },
-  { at: 1, top: THEME.skyTop, bottom: THEME.skyBottom, haze: THEME.haze },
-] as const;
-const skyAt = (f: number): { top: number; bottom: number; haze: number } => {
+/** Sky colour through a run (progress 0 → 1), from the player's chosen sky's three keyframes. */
+const skyAt = (f: number, SKY: Sky['keys']): { top: number; bottom: number; haze: number } => {
   const a = f < SKY[1].at ? SKY[0] : SKY[1];
   const b = f < SKY[1].at ? SKY[1] : SKY[2];
   const t = smooth(0, 1, (f - a.at) / (b.at - a.at));
@@ -226,6 +224,8 @@ export class Play extends Phaser.Scene {
   private bestTag!: Phaser.GameObjects.Text;
   private muteBtn!: Phaser.GameObjects.Text;
   private shareBtn!: Phaser.GameObjects.Text;
+  private theme: Sky = SKIES[0]!;
+  private city: CityColors = SKIES[0]!.city;
   private shareState: 'idle' | 'sending' | 'done' | string = 'idle';
   private dock: { icon: Phaser.GameObjects.Text; label: Phaser.GameObjects.Text; zone: Phaser.GameObjects.Zone; accent: number | null }[] = [];
   private tipText!: Phaser.GameObjects.Text;
@@ -301,6 +301,8 @@ export class Play extends Phaser.Scene {
     this.worldCam = this.cameras.add(0, 0, this.scale.width, this.scale.height);
     this.hudCam = uiCamera(this.cameras.add(0, 0, this.scale.width, this.scale.height));
 
+    this.theme = skyById(loadSkyId());
+    this.city = this.theme.city;
     this.sky = this.add.graphics();
     this.bakeLayers();
     this.bakeWorld();
@@ -717,7 +719,34 @@ export class Play extends Phaser.Scene {
       this.record.bestMaxX = Math.max(this.record.bestMaxX, p.maxX);
     }
     this.saveRecord();
+    this.checkUnlocks();
     this.submit();
+  }
+
+  /** Achievements that unlock skies; a new sky gets a moment of its own. */
+  private checkUnlocks(): void {
+    const tg = this.target;
+    const p = this.p;
+    const before = loadProgress(this.day);
+    const c = this.course;
+    if (tg.kind === 'daily') {
+      const stars = c.pickups.filter((k) => k.kind === 'star').length;
+      const gold = p.finished && medalFor(p.tick - p.stars * STAR_BONUS_TICKS, this.daily.parTicks) === 'gold';
+      recordAchievement({
+        goldDay: gold ? this.day : undefined,
+        starDay: stars > 0 && this.record.starsFound.length >= stars ? this.day : undefined,
+      });
+    } else if (tg.kind === 'endless') recordAchievement({ endless: metres(p.maxX) });
+    else return;
+    const after = loadProgress(this.day);
+    const fresh = SKIES.find((sk) => !isSkyUnlocked(sk, before) && isSkyUnlocked(sk, after));
+    if (fresh) {
+      this.time.delayedCall(700, () => {
+        this.popText.setText(`🎨 New sky unlocked: ${fresh.name}!`).setColor(THEME.gold);
+        this.popAt = this.time.now + 1600; // stays a little longer
+        sfx.newBest();
+      });
+    }
   }
 
   private rebuildBestPath(): void {
@@ -1014,11 +1043,11 @@ export class Play extends Phaser.Scene {
   private bakeLayers(): void {
     const R = mulberry32(this.course.seed ^ 0xfa4);
     const specs = [
-      { key: 'layer-far', h: 260, factor: 0.08, anchor: 0.8, body: THEME.farBuilding, win: THEME.farWindow, min: 40, max: 200, wmin: 30, wmax: 70, lit: 0.25 },
-      { key: 'layer-mid', h: 320, factor: 0.22, anchor: 0.92, body: THEME.midBuilding, win: THEME.midWindow, min: 70, max: 280, wmin: 50, wmax: 110, lit: 0.22 },
+      { key: 'layer-far', h: 260, factor: 0.08, anchor: 0.8, body: this.city.farBuilding, win: this.city.farWindow, min: 40, max: 200, wmin: 30, wmax: 70, lit: 0.25 },
+      { key: 'layer-mid', h: 320, factor: 0.22, anchor: 0.92, body: this.city.midBuilding, win: this.city.midWindow, min: 70, max: 280, wmin: 50, wmax: 110, lit: 0.22 },
     ];
     for (const sp of specs) {
-      const key = `${sp.key}-${this.course.seed}`;
+      const key = `${sp.key}-${this.course.seed}-${this.theme.id}`;
       if (this.textures.exists(key)) {
         const sprite = this.add.tileSprite(0, 0, vw(this), sp.h, key).setOrigin(0, 1);
         this.layers.push({ sprite, factor: sp.factor, h: sp.h, anchor: sp.anchor });
@@ -1058,7 +1087,8 @@ export class Play extends Phaser.Scene {
         const R = mulberry32((seed ^ Math.imul(bi + 1, 0x2c1b3c6d)) >>> 0);
         return { lit: R(), kind: Math.floor(R() * 5), at: R() };
       };
-      this.chunkWorld = `e${seed}`;
+      this.chunkWorld = `e${seed}-${this.theme.id}`;
+      this.dropOtherSkyChunks();
       for (let i = 0; i < KEEP_CHUNKS; i++) this.ensureChunk(i);
       return;
     }
@@ -1074,8 +1104,15 @@ export class Play extends Phaser.Scene {
     if (this.target.kind !== 'daily') {
       for (const k of this.textures.getTextureKeys()) if (k.startsWith('chunk-lv') && !k.startsWith(`chunk-${world}-`)) this.textures.remove(k);
     }
-    this.chunkWorld = world;
+    this.chunkWorld = `${world}-${this.theme.id}`;
+    this.dropOtherSkyChunks();
     for (let i = 0; i < n; i++) this.ensureChunk(i);
+  }
+
+  /** Chunk textures baked for a sky you no longer use are just memory: free them. */
+  private dropOtherSkyChunks(): void {
+    for (const k of this.textures.getTextureKeys())
+      if (k.startsWith('chunk-') && !k.includes(`-${this.theme.id}-`)) this.textures.remove(k);
   }
 
   private chunkX(i: number): number {
@@ -1139,8 +1176,8 @@ export class Play extends Phaser.Scene {
     g.translateCanvas(-x0, -CHUNK_TOP); // generateTexture ignores the object transform
 
     // street: sidewalk + road + lamps
-    g.fillStyle(THEME.sidewalk, 1).fillRect(x0 - 2, VIEW_H, CHUNK_W + 4, 14);
-    g.fillStyle(THEME.street, 1).fillRect(x0 - 2, VIEW_H + 14, CHUNK_W + 4, CHUNK_TOP + CHUNK_H - VIEW_H);
+    g.fillStyle(this.city.sidewalk, 1).fillRect(x0 - 2, VIEW_H, CHUNK_W + 4, 14);
+    g.fillStyle(this.city.street, 1).fillRect(x0 - 2, VIEW_H + 14, CHUNK_W + 4, CHUNK_TOP + CHUNK_H - VIEW_H);
     for (let lx = Math.ceil(x0 / 180) * 180; lx < x0 + CHUNK_W; lx += 180) {
       g.fillStyle(THEME.lamp, 0.07).fillEllipse(lx, VIEW_H + 2, 46, 14);
       g.fillStyle(THEME.lamp, 0.9).fillRect(lx - 2, VIEW_H + 2, 4, 3);
@@ -1150,14 +1187,14 @@ export class Play extends Phaser.Scene {
     c.buildings.forEach((b, bi) => {
       if (b.x > x0 + CHUNK_W || b.x + b.w + DEPTH_X < x0) return;
       // side face (extruded to the right) and roof face (extruded up)
-      g.fillStyle(THEME.buildingSide, 1);
+      g.fillStyle(this.city.buildingSide, 1);
       fillPoly(g, [
           { x: b.x + b.w, y: b.y },
           { x: b.x + b.w + DEPTH_X, y: b.y + DEPTH_Y },
           { x: b.x + b.w + DEPTH_X, y: VIEW_H },
           { x: b.x + b.w, y: VIEW_H },
         ]);
-      g.fillStyle(THEME.roofTop, 1);
+      g.fillStyle(this.city.roofTop, 1);
       fillPoly(g, [
           { x: b.x, y: b.y },
           { x: b.x + DEPTH_X, y: b.y + DEPTH_Y },
@@ -1170,23 +1207,23 @@ export class Play extends Phaser.Scene {
       const py = b.y + DEPTH_Y * 0.5;
       if (pr.kind === 0) {
         // water tank
-        g.fillStyle(THEME.prop, 1).fillRect(px + 2, py - 4, 2, 5).fillRect(px + 12, py - 4, 2, 5);
-        g.fillStyle(THEME.prop, 1).fillRoundedRect(px, py - 16, 16, 13, 3);
-        g.fillStyle(THEME.buildingEdge, 0.6).fillRect(px, py - 12, 16, 1.5);
+        g.fillStyle(this.city.prop, 1).fillRect(px + 2, py - 4, 2, 5).fillRect(px + 12, py - 4, 2, 5);
+        g.fillStyle(this.city.prop, 1).fillRoundedRect(px, py - 16, 16, 13, 3);
+        g.fillStyle(this.city.buildingEdge, 0.6).fillRect(px, py - 12, 16, 1.5);
       } else if (pr.kind === 1) {
         // antenna with warning light
-        g.lineStyle(2, THEME.prop, 1).lineBetween(px + 6, py, px + 6, py - 26);
-        g.lineStyle(1.5, THEME.prop, 1).lineBetween(px + 1, py - 16, px + 11, py - 16);
+        g.lineStyle(2, this.city.prop, 1).lineBetween(px + 6, py, px + 6, py - 26);
+        g.lineStyle(1.5, this.city.prop, 1).lineBetween(px + 1, py - 16, px + 11, py - 16);
         g.fillStyle(THEME.propLight, 0.25).fillCircle(px + 6, py - 27, 6);
         g.fillStyle(THEME.propLight, 1).fillCircle(px + 6, py - 27, 2);
       } else if (pr.kind === 2) {
         // AC units
-        g.fillStyle(THEME.prop, 1).fillRect(px, py - 7, 12, 7).fillRect(px + 15, py - 7, 10, 7);
-        g.lineStyle(1, THEME.buildingEdge, 0.6).strokeCircle(px + 6, py - 3.5, 2.4);
+        g.fillStyle(this.city.prop, 1).fillRect(px, py - 7, 12, 7).fillRect(px + 15, py - 7, 10, 7);
+        g.lineStyle(1, this.city.buildingEdge, 0.6).strokeCircle(px + 6, py - 3.5, 2.4);
       }
       // front face
-      g.fillStyle(THEME.building, 1).fillRect(b.x, b.y, b.w, b.h);
-      g.fillStyle(THEME.buildingEdge, 1).fillRect(b.x, b.y, b.w, 2.5);
+      g.fillStyle(this.city.building, 1).fillRect(b.x, b.y, b.w, b.h);
+      g.fillStyle(this.city.buildingEdge, 1).fillRect(b.x, b.y, b.w, 2.5);
       g.fillStyle(0xffffff, 0.04).fillRect(b.x, b.y, 3, b.h);
       // windows, with a soft glow on lit ones
       const WR = mulberry32((c.seed + bi * 7919) >>> 0);
@@ -1194,8 +1231,8 @@ export class Play extends Phaser.Scene {
       for (let wy = b.y + 14; wy < VIEW_H - 10; wy += 22) {
         for (let wx = b.x + 9; wx < b.x + b.w - 12; wx += 16) {
           const on = WR() < density;
-          if (on) g.fillStyle(THEME.window, 0.12).fillRect(wx - 3, wy - 3, 13, 16);
-          g.fillStyle(on ? THEME.window : THEME.windowOff, on ? 0.9 : 1).fillRect(wx, wy, 7, 10);
+          if (on) g.fillStyle(this.city.window, 0.12).fillRect(wx - 3, wy - 3, 13, 16);
+          g.fillStyle(on ? this.city.window : this.city.windowOff, on ? 0.9 : 1).fillRect(wx, wy, 7, 10);
         }
       }
       // ground shading: buildings get darker toward the street (fake ambient occlusion)
@@ -1271,14 +1308,14 @@ export class Play extends Phaser.Scene {
     const view = this.worldCam.worldView;
     const vy = (this.camY - (BAND_TOP + BAND_BOTTOM) / 2) * this.zoom;
     const f = this.nightness(pos);
-    const sky = skyAt(f);
+    const sky = skyAt(f, this.theme.keys);
     g.clear();
     g.fillGradientStyle(sky.top, sky.top, sky.bottom, sky.bottom, 1);
     g.fillRect(0, 0, w, h);
 
     // setting sun (first half of the run)
     const sunT = smooth(0, 0.5, f);
-    if (sunT < 1) {
+    if (sunT < 1 && this.theme.sun) {
       const sx = w * 0.22;
       const sy = lerp(h * 0.5, h * 0.95, sunT) - vy * 0.04;
       g.fillStyle(0xffb45c, 0.12 * (1 - sunT)).fillCircle(sx, sy, 110);
@@ -1297,7 +1334,7 @@ export class Play extends Phaser.Scene {
     }
     // rising moon (second half of the run)
     const moonT = smooth(0.3, 0.85, f);
-    if (moonT > 0) {
+    if (moonT > 0 && this.theme.moon) {
       const mx = w * 0.78 - view.x * 0.01;
       const my = lerp(h * 0.62, h * 0.16, moonT) - vy * 0.04;
       g.fillStyle(THEME.moon, 0.05 * moonT).fillCircle(mx, my, 70);
@@ -1305,6 +1342,8 @@ export class Play extends Phaser.Scene {
       g.fillStyle(THEME.moon, moonT).fillCircle(mx, my, 24);
       g.fillStyle(sky.top, 0.12 * moonT).fillCircle(mx - 7, my - 4, 5).fillCircle(mx + 6, my + 7, 3.5);
     }
+
+    this.drawSkyFx(g, w, h, f, vy);
 
     // horizon haze
     g.fillGradientStyle(sky.haze, sky.haze, sky.haze, sky.haze, 0, 0, 0.55, 0.55);
@@ -1315,6 +1354,33 @@ export class Play extends Phaser.Scene {
       // whole pixels only: at a fractional y the tile's wrapped bottom row (solid buildings)
       // bleeds into its top edge and draws a thin dark line across the sky
       l.sprite.y = Math.round(h * l.anchor - vy * l.factor * 0.6);
+    }
+  }
+
+  /** Your sky's signature effect behind the skyline: northern lights or a neon grid. */
+  private drawSkyFx(g: Phaser.GameObjects.Graphics, w: number, h: number, f: number, vy: number): void {
+    const t = this.time.now / 1000;
+    const view = this.worldCam.worldView;
+    if (this.theme.fx === 'aurora') {
+      const colors = [0x3dffb0, 0x48d6ff, 0xb46bff];
+      colors.forEach((c, k) => {
+        const base = h * (0.16 + k * 0.07) - vy * 0.03;
+        for (let x = 0; x < w; x += 6) {
+          const wave = Math.sin(x * 0.012 + t * 0.6 + k * 1.7 + view.x * 0.0004) * 22 + Math.sin(x * 0.031 + t * 0.9 + k) * 8;
+          const a = (0.1 + 0.07 * Math.sin(x * 0.02 + t + k)) * (0.7 + 0.3 * f);
+          g.fillStyle(c, a).fillRect(x, base + wave, 6, 46 + k * 10);
+        }
+      });
+    } else if (this.theme.fx === 'grid') {
+      // a glowing perspective grid under a striped sun
+      const hz = h * 0.62 - vy * 0.04;
+      g.lineStyle(1.5, 0xff2e88, 0.35);
+      for (let i = 1; i < 9; i++) {
+        const y = hz + (i * i * (h - hz)) / 64;
+        g.lineBetween(0, y, w, y);
+      }
+      const shift = (view.x * 0.6) % 60;
+      for (let x = -w; x < w * 2; x += 60) g.lineBetween(w / 2 + (x - shift - w / 2) * 0.25, hz, x - shift, h);
     }
   }
 
@@ -1501,7 +1567,23 @@ export class Play extends Phaser.Scene {
         g.fillStyle(0xfff1c9, 0.08 * fade).fillTriangle(bx, h, ex - 60, ey, ex + 60, ey);
       }
     }
-    const warm = 1 - smooth(0, 0.55, this.nightness({ x: this.camX, y: 0 }));
+    if (this.theme.fx === 'rain') {
+      const t = this.time.now / 1000;
+      g.lineStyle(1.2, 0xbfc8ff, 0.28);
+      for (let i = 0; i < 70; i++) {
+        const x = ((i * 97.3 + t * 90 - view.x * 0.9 * this.zoom) % (w + 40) + w + 40) % (w + 40) - 20;
+        const y = ((i * 53.7 + t * 900) % (h + 40)) - 20;
+        g.lineBetween(x, y, x - 4, y + 16);
+      }
+    } else if (this.theme.fx === 'snow') {
+      const t = this.time.now / 1000;
+      for (let i = 0; i < 60; i++) {
+        const x = ((i * 89.1 + Math.sin(t + i) * 18 - view.x * 0.5 * this.zoom) % (w + 20) + w + 20) % (w + 20) - 10;
+        const y = ((i * 61.3 + t * (40 + (i % 5) * 12)) % (h + 20)) - 10;
+        g.fillStyle(0xffffff, 0.35 + (i % 3) * 0.15).fillCircle(x, y, 1.2 + (i % 3) * 0.6);
+      }
+    }
+    const warm = this.theme.id === 'sunset' ? 1 - smooth(0, 0.55, this.nightness({ x: this.camX, y: 0 })) : 0;
     if (warm > 0) g.fillStyle(0xff8a5c, 0.04 * warm).fillRect(0, 0, w, h);
     // a light street haze only: more washed the whole bottom of the screen out on phones
     g.fillGradientStyle(THEME.haze, THEME.haze, THEME.haze, THEME.haze, 0, 0, 0.16, 0.16);
@@ -1567,11 +1649,23 @@ export class Play extends Phaser.Scene {
           (this.record.bestMaxX > 0 ? `  ·  best ${metres(this.record.bestMaxX)} m` : '') +
           (this.mode === 'run' ? `  ·  ${fmt(p.tick)}s` : ''),
       );
-    else this.attemptText.setText(
-      `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
-        (this.record.bestScore !== null ? `  ·  best ${fmt(this.record.bestScore)}` : '') +
-        (this.daily.parTicks > 0 ? `  ·  ${this.target.kind === 'level' ? 'creator' : 'par'} ${fmt(this.daily.parTicks)}` : ''),
-    );
+    else if (this.target.kind === 'daily') {
+      // daily: your best with its medal, and the next medal to chase
+      const par = this.daily.parTicks;
+      const best = this.record.bestScore;
+      const medal = best !== null ? medalFor(best, par) : null;
+      const next = medal === 'gold' ? null : medal === 'silver' ? 'gold' : 'silver';
+      this.attemptText.setText(
+        `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
+          (best !== null && medal ? `  ·  best ${fmt(best)} ${MEDAL_EMOJI[medal]}` : '') +
+          (next ? `  ·  ${MEDAL_EMOJI[next]} ${fmt(medalTarget(next, par))}` : `  ·  par ${fmt(par)}`),
+      );
+    } else
+      this.attemptText.setText(
+        `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
+          (this.record.bestScore !== null ? `  ·  best ${fmt(this.record.bestScore)}` : '') +
+          (this.daily.parTicks > 0 ? `  ·  ${this.target.kind === 'level' ? 'creator' : 'par'} ${fmt(this.daily.parTicks)}` : ''),
+      );
     const tg = this.target;
     if (tg.kind === 'daily') {
       const lvl = sectionIndexAt(c, Math.max(0, pos.x));
@@ -1742,10 +1836,15 @@ export class Play extends Phaser.Scene {
       const score = p.tick - p.stars * STAR_BONUS_TICKS;
       const d = score - this.daily.parTicks;
       const vs = tg.kind === 'test' ? '' : `  ·  ${d <= 0 ? '−' : '+'}${fmt(Math.abs(d))} vs ${tg.kind === 'level' ? 'creator' : 'par'}`;
+      const medal = tg.kind === 'daily' ? medalFor(score, this.daily.parTicks) : null;
+      const medalLine = medal
+        ? `${MEDAL_EMOJI[medal]} ${medal === 'gold' ? 'Gold!' : medal === 'silver' ? `Silver · gold at ${fmt(medalTarget('gold', this.daily.parTicks))}s` : `Bronze · silver at ${fmt(medalTarget('silver', this.daily.parTicks))}s`}\n`
+        : '';
       this.msg.setText(tg.kind === 'test' ? 'Cleared! ✓' : `${fmt(score)}s`).setVisible(true);
       this.msg2
         .setText(
-          `${fmt(p.tick)}s${p.stars ? `  −  ${p.stars}★` : ''}${vs}` +
+          medalLine +
+            `${fmt(p.tick)}s${p.stars ? `  −  ${p.stars}★` : ''}${vs}` +
             (tg.kind === 'test' ? '\nNow you can publish it.' : '') +
             `${score === this.record.bestScore && tg.kind !== 'test' ? '\nnew best!' : ''}\n${this.rankLine()}tap to go again` +
             (tg.kind === 'daily' ? "\nWant more? ∞ Endless keeps going." : ''),

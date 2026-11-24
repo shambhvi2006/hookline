@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { BODIES, DEFAULT_LOOK, STARTER_ART, HEADWEAR, PATTERNS, PRESETS, ROPES, TRAILS, UNLOCKS, isUnlocked, parseLook, randomLook } from './swinger.ts';
 import { mulberry32 } from './sim/math.ts';
 
-const fresh = { finishes: 0, totalDeaths: 0, streak: 0, bestRank: null };
+const fresh = { finishes: 0, totalDeaths: 0, streak: 0, bestRank: null, golds: 0, allStarDays: 0, bestEndless: 0 };
 
 void test('presets are valid, unique and unlocked from the start', () => {
   assert.equal(PRESETS.length, 4);

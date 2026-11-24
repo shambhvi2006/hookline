@@ -109,6 +109,9 @@ export type Progress = {
   totalDeaths: number;
   streak: number; // consecutive days played
   bestRank: number | null; // best daily rank ever (server, Phase 6)
+  golds: number; // days with a gold medal
+  allStarDays: number; // days you found every star
+  bestEndless: number; // farthest endless run ever (m)
 };
 
 export type Unlock = { id: string; label: string; test: (p: Progress) => boolean };

@@ -69,7 +69,7 @@ export const saveTotalAttempts = (n: number): void => write('hookline:attempts',
 export const loadLook = (): Look => parseLook(read('hookline:look')) ?? DEFAULT_LOOK;
 export const saveLook = (look: Look): void => write('hookline:look', look);
 
-type StoredProgress = { finishes: number; totalDeaths: number; days: string[] };
+type StoredProgress = { finishes: number; totalDeaths: number; days: string[]; goldDays: string[]; starDays: string[]; bestEndless: number };
 
 const loadStored = (): StoredProgress => {
   const v = read('hookline:progress');
@@ -78,6 +78,9 @@ const loadStored = (): StoredProgress => {
     finishes: typeof o.finishes === 'number' ? o.finishes : 0,
     totalDeaths: typeof o.totalDeaths === 'number' ? o.totalDeaths : 0,
     days: Array.isArray(o.days) ? o.days.filter((d): d is string => typeof d === 'string') : [],
+    goldDays: Array.isArray(o.goldDays) ? o.goldDays.filter((d): d is string => typeof d === 'string') : [],
+    starDays: Array.isArray(o.starDays) ? o.starDays.filter((d): d is string => typeof d === 'string') : [],
+    bestEndless: typeof o.bestEndless === 'number' ? o.bestEndless : 0,
   };
 };
 
@@ -104,7 +107,19 @@ export const loadProgress = (today: string): Progress => {
     totalDeaths: s.totalDeaths,
     streak: Math.max(streakOf(s.days, today), typeof streak === 'number' ? streak : 0),
     bestRank: typeof rank === 'number' ? rank : null,
+    golds: s.goldDays.length,
+    allStarDays: s.starDays.length,
+    bestEndless: s.bestEndless,
   };
+};
+
+/** Achievements that unlock skies: a gold medal today, every star today, a new endless best. */
+export const recordAchievement = (a: { goldDay?: string | undefined; starDay?: string | undefined; endless?: number | undefined }): void => {
+  const s = loadStored();
+  if (a.goldDay && !s.goldDays.includes(a.goldDay)) s.goldDays = [...s.goldDays.slice(-60), a.goldDay];
+  if (a.starDay && !s.starDays.includes(a.starDay)) s.starDays = [...s.starDays.slice(-60), a.starDay];
+  if (a.endless !== undefined && a.endless > s.bestEndless) s.bestEndless = a.endless;
+  write('hookline:progress', s);
 };
 
 /** Server facts that unlock items (best daily rank ever, current streak). */

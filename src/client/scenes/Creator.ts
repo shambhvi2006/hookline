@@ -20,12 +20,13 @@ import {
 } from '../../shared/swinger';
 import type { Look, Progress } from '../../shared/swinger';
 import { loadLook, loadProgress, saveLook } from '../game/storage';
+import { SKIES, isSkyUnlocked, loadSkyId, saveSkyId } from '../game/skies';
 import { postLook } from '../game/api';
 import { drawPixelArt, drawRope, drawSwinger, drawTrail } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
 
-type Tab = 'Presets' | 'Draw' | 'Body' | 'Suit' | 'Pattern' | 'Face' | 'Head' | 'Rope' | 'Trail';
-const TABS: readonly Tab[] = ['Presets', 'Draw', 'Body', 'Suit', 'Pattern', 'Face', 'Head', 'Rope', 'Trail'];
+type Tab = 'Presets' | 'Draw' | 'Body' | 'Suit' | 'Pattern' | 'Face' | 'Head' | 'Rope' | 'Trail' | 'Sky';
+const TABS: readonly Tab[] = ['Presets', 'Draw', 'Body', 'Suit', 'Pattern', 'Face', 'Head', 'Rope', 'Trail', 'Sky'];
 
 type Cell = {
   x: number;
@@ -328,6 +329,46 @@ export class Creator extends Phaser.Scene {
         header('Rope colour');
         palette('ropeColor');
         break;
+      case 'Sky': {
+        header('Your sky (only you see it)');
+        const cur = loadSkyId();
+        const cw = Math.floor((w - pad * 2 - 8) / 2);
+        grid(
+          cw,
+          SKIES.map((sk) => ({
+            selected: sk.id === cur,
+            locked: isSkyUnlocked(sk, P) ? null : (sk.unlock?.label ?? 'Locked'),
+            label: sk.name,
+            draw: (g, cx, cy) => {
+              const bw = cw - 16;
+              const bh = 62;
+              const x0 = cx - bw / 2;
+              const y0 = cy - bh / 2 - 8;
+              const k = sk.keys[0];
+              g.fillGradientStyle(k.top, k.top, k.bottom, k.bottom, 1).fillRect(x0, y0, bw, bh);
+              if (sk.sun) g.fillStyle(0xffd08a, 0.9).fillCircle(x0 + bw * 0.25, y0 + bh * 0.62, 9);
+              if (sk.fx === 'aurora') [0x3dffb0, 0x48d6ff].forEach((c, i) => g.fillStyle(c, 0.35).fillRect(x0, y0 + 10 + i * 8, bw, 5));
+              if (sk.fx === 'grid') for (let i = 1; i < 4; i++) g.lineStyle(1, 0xff2e88, 0.6).lineBetween(x0, y0 + bh - i * 5, x0 + bw, y0 + bh - i * 5);
+              const hs = [26, 40, 20, 34, 46, 24, 32];
+              hs.forEach((hh, i) => {
+                const bx = x0 + (i * bw) / hs.length;
+                const ww = bw / hs.length - 2;
+                g.fillStyle(sk.city.building, 1).fillRect(bx, y0 + bh - hh, ww, hh);
+                g.fillStyle(sk.city.roofTop, 1).fillRect(bx, y0 + bh - hh, ww, 2);
+                for (let wy = y0 + bh - hh + 6; wy < y0 + bh - 4; wy += 8) g.fillStyle(sk.city.window, 0.85).fillRect(bx + 3, wy, 2, 3);
+              });
+              if (sk.fx === 'rain') for (let i = 0; i < 12; i++) g.lineStyle(1, 0xbfc8ff, 0.5).lineBetween(x0 + i * (bw / 12), y0 + (i * 7) % bh, x0 + i * (bw / 12) - 2, y0 + ((i * 7) % bh) + 8);
+              if (sk.fx === 'snow') for (let i = 0; i < 14; i++) g.fillStyle(0xffffff, 0.8).fillCircle(x0 + ((i * 37) % bw), y0 + ((i * 23) % bh), 1.3);
+            },
+            onTap: () => {
+              saveSkyId(sk.id);
+              this.buildPanel();
+            },
+          })),
+          92,
+        );
+        break;
+      }
       case 'Trail':
         header('Trail');
         grid(
