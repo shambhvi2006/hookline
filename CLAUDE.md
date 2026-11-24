@@ -118,6 +118,14 @@ src/
 ## Sharp rendering (Nov 24)
 - Phaser 4 has no `resolution`: game.ts creates the canvas at RES × the CSS size (RES = devicePixelRatio capped at 2, game/view.ts) with Scale.NONE + zoom 1/RES, and resizes it to the container. Scenes work in CSS pixels: use `vw(this)`/`vh(this)` (never `this.scale.width` for layout), `uiCamera(cam)` for screen-space cameras, `lp(pointer)` in input handlers. Camera sizes/viewports and Play's world zoom (`zoom * RES`) are in canvas pixels. Baked chunk/layer textures are still 1×.
 
+## Engagement features (Nov 24)
+- Share: POST /api/share {kind, levels?} → shared/service/share.ts writes the card from verified data (best, medal, rank, streak; level row only from 🟩🟨🟥⬛), posted on context.postId as the user (`permissions.reddit.scope: "user"`, runAs USER), falling back to the app with their name; 5/day.
+- Medals (shared/medals.ts): gold ≤ par + 1 s, silver ≤ par + 4 s, bronze = finish.
+- Flow/near-miss are client-only (Play): flow = grabs without a roof (melody follows it); near miss = within 7 px of spikes/walls/movers → CLOSE! + 260 ms slow-mo (not with prefers-reduced-motion).
+- Skies (client/game/skies.ts): personal, cosmetic; chunk/layer texture keys include the sky id. Unlocks from local progress (goldDays, starDays, bestEndless via recordAchievement).
+- Today also returns `rival` (player just above you / slowest finisher) and `live` (distinct users in per-minute `live:{minute}` hashes, 5 min expiry; KV has `expire`).
+- Client prunes per-day localStorage records older than 10 days; Play restarts into the new day after midnight UTC (between runs only).
+
 ## Roadmap decisions (Nov 22)
 - Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).
 - Community levels: build → clear it yourself (server replays your clear) → publish as its own Reddit post; the post title is the level name. Two boards: fastest on the daily, and "hardest level" = lowest clear rate (min 20 attempts from 5+ players, creator's runs excluded).

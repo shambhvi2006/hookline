@@ -1,6 +1,7 @@
 import * as Phaser from 'phaser';
 import { context } from '@devvit/web/client';
 import { setBootLevel } from './game/levelStore';
+import { pruneOldDays } from './game/storage';
 import { unlock } from './game/sfx';
 import { RES } from './game/view';
 import { Builder } from './scenes/Builder';
@@ -29,6 +30,7 @@ const config: Phaser.Types.Core.GameConfig = {
 };
 
 document.addEventListener('DOMContentLoaded', () => {
+  pruneOldDays(new Date().toISOString().slice(0, 10));
   // a community level's own post opens straight into that level
   setBootLevel(postLevelId());
   const container = document.getElementById('game-container');

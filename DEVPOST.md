@@ -26,6 +26,10 @@ We wanted a game you understand in one second and keep playing for weeks. One bu
 - **Endless mode.** One endless city per day, the same for everyone. It is built zone by zone as you swing and gets meaner the further you go. The daily board ranks distance. A flag marks your best, and fireworks go off when you pass it.
 - **Community levels.** Build a level from hooks, rooftops, spikes, stars, boosts and hazards. To publish it you have to clear it yourself, and the server re-plays your clear before accepting it. Each level becomes **its own Reddit post** titled with its name. Every level has a fastest board, and there's a **Hardest level** board ranked by the lowest clear rate (at least 20 runs from 5+ players, creator's runs excluded).
 - **A daily post that runs itself.** At midnight UTC the app posts the new course with the date and twist. It comments with yesterday's podium, the endless #1, the deadliest level and the player count, and pins the new post. The feed card shows today's #1, the endless leader, the deadliest level and your streak.
+- **Share your result.** One tap posts a Wordle-style card in the comments: a row of level emoji, your time and medal, your rank and streak. The server writes it from your verified best, so nobody can fake one.
+- **Feel the flow.** Chain grabs without touching a roof and a FLOW counter climbs, the rope glows and the music builds: every grab plays the next note of a melody. Skim past spikes and you get a "CLOSE!" and a split second of slow motion.
+- **Medals, rivals and a live crowd.** Bronze, silver and gold targets every day, a rival ghost (the player just above you), and a live "N swinging now" count.
+- **Earn new skies.** Aurora, Rainy Neon, Dawn, Snowfall and Retro Grid recolour the whole city. You earn them with streaks, finishes, a gold medal, finding every star, or 1 km in Endless.
 - **Make your own swinger.** Body, colours, pattern, face, headwear, rope and trail, plus a **16×16 pixel editor** to draw your own character. Your look follows you onto every board and ghost. Any player can hide or report other players' drawings.
 
 ## How we built it
@@ -67,28 +71,29 @@ The strongest daily-game hook is *shared context*. The same course for everyone 
 
 - More worlds (themes for the city).
 - Music.
-- A one-tap "share my time" comment.
-- Live "N players swinging now" using Devvit Realtime.
+- Weekly events (a Sunday marathon course).
 
 ---
 
 ## How Hookline fits the judging criteria
 
 **Delightful UX**
-- One button, playable within a second, with the how-to cards shown once.
+- One button, playable within a second. First-time players get a 30-second practice run where the game pauses at the right moment and says HOLD! or LET GO! until they do it.
 - Instant restarts and a camera that always shows the next hook.
 - Hint arrows for off-screen hooks, plus "Hold!", "Let go!" and "Tap to hop!" tips on your first runs.
 
 **Polish**
 - Sunset-to-night sky over each run, parallax skyline, fake-3D rooftops, foreground power lines.
 - Level banners, a level map and stars. Surprise moments: a passing train, searchlights, fireworks.
-- Everything is code-drawn in one flat neon style.
+- Everything is code-drawn in one flat neon style, and rendered at the phone's full pixel density.
+- Six earnable skies, flow and near-miss feedback, and a melody that builds as you swing.
 
 **Reddit-y**
 - The same course for everyone, ghosts of other players, and a graveyard of where people died.
 - An automatic daily post with an app recap comment, and community levels published as their own posts.
+- Wordle-style share cards in the comments, a rival ghost, and a live player count.
 - A "Hardest level" board, players' own pixel art, and a feed card with today's leaders and your streak.
 
 **Daily content**
 - A new generated course and twist every day, and a new endless city every day.
-- New community levels every day, plus streaks and a daily recap.
+- New community levels every day, plus streaks, daily medals and a daily recap.

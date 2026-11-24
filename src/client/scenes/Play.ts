@@ -68,6 +68,7 @@ const DEPTH_Y = -9;
 const LAYER_W = 2048; // parallax texture width (tiles)
 const FIGURE_SCALE = 1.25;
 const DOCK_H = 62; // bottom menu dock
+const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Practice run: how many times each move is taught in slow motion before the coach lets go. */
 const LEARN = { hold: 3, release: 3, hop: 1 } as const; // swinger art is drawn a bit larger than the hitbox so it reads on phones
 
@@ -214,6 +215,7 @@ export class Play extends Phaser.Scene {
   private flowText!: Phaser.GameObjects.Text;
   private nearAt = -9999;
   private slowUntil = 0;
+  private dayCheckAt = 0;
   private trainAt = -9999;
   private searchAt = -9999;
   private endless: Endless | null = null;
@@ -760,6 +762,15 @@ export class Play extends Phaser.Scene {
 
   override update(_time: number, deltaMs: number): void {
     if (!this.live) return;
+    // open across midnight UTC: switch to the new day's course between runs (never mid-run)
+    if (this.mode !== 'run' && (this.target.kind === 'daily' || this.target.kind === 'endless') && this.time.now > this.dayCheckAt) {
+      this.dayCheckAt = this.time.now + 15_000;
+      if (todayUTC() !== this.day) {
+        this.day = todayUTC();
+        this.scene.restart();
+        return;
+      }
+    }
     const dt = Math.min(deltaMs / 1000, 0.1);
     if (this.mode === 'run' && this.target.kind === 'tutorial') {
       // practice run: at each moment to act, time stops until you do it
@@ -830,7 +841,7 @@ export class Play extends Phaser.Scene {
     for (const m of c.movers) if (Math.abs(m.x - p.x) < m.len + m.amp + 80) near = Math.min(near, moverDistance(m, p.tick, p.x, p.y) - r);
     if (near > 0 && near < 7) {
       this.nearAt = this.time.now;
-      this.slowUntil = this.time.now + 260;
+      if (!REDUCED_MOTION) this.slowUntil = this.time.now + 260;
       this.popText.setText('CLOSE!').setColor('#7cf7d4');
       this.popAt = this.time.now;
       sfx.nearMiss();
@@ -1866,6 +1877,8 @@ export class Play extends Phaser.Scene {
       this.shareBtn
         .setText(st === 'idle' ? '↗  Share my result' : st === 'sending' ? 'Sharing…' : st === 'done' ? 'Shared in the comments ✓' : `Couldn't share: ${st}`)
         .setBackgroundColor(st === 'done' ? '#2fe0b0' : st === 'idle' || st === 'sending' ? '#ffd84a' : '#ff8a8d')
+        .setAlign('center')
+        .setWordWrapWidth(w - 64)
         .setPosition(w / 2, this.msg2.y + this.msg2.height + 26);
     }
   }

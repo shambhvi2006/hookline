@@ -152,3 +152,20 @@ export const recordRun = (today: string, finished: boolean): void => {
 
 export const hasSeenHowTo = (): boolean => read('hookline:practice:v1') === true;
 export const markHowToSeen = (): void => write('hookline:practice:v1', true);
+
+/** Drops per-day records (daily and endless) older than `keepDays`: they keep each day's best
+ *  input log, so without this the storage quota would fill up over months of play. */
+export const pruneOldDays = (today: string, keepDays = 10): void => {
+  try {
+    const cutoff = new Date(Date.parse(today) - keepDays * 86_400_000).toISOString().slice(0, 10);
+    const old: string[] = [];
+    for (let i = 0; i < window.localStorage.length; i++) {
+      const k = window.localStorage.key(i);
+      const m = k ? /^hookline:day:v2:(?:endless-)?(\d{4}-\d{2}-\d{2})$/.exec(k) : null;
+      if (k && m && m[1]! < cutoff) old.push(k);
+    }
+    for (const k of old) window.localStorage.removeItem(k);
+  } catch {
+    // storage unavailable
+  }
+};

@@ -6,7 +6,8 @@
 - **Endless:** one endless city per day that gets harder the further you go. Daily distance board.
 - **Community levels:** build a level, clear it yourself to publish it as its own Reddit post. Fastest and hardest boards.
 - **Daily post:** posted automatically at 00:00 UTC with a recap of yesterday; the feed card shows today's leaders and your streak.
-- **Your swinger:** customise it or draw your own 16×16 pixel character.
+- **Your swinger:** customise it or draw your own 16×16 pixel character, and earn new skies for the city.
+- **Every run feels good:** a melody that builds with each grab, a flow combo, near misses, daily medals, a rival ghost, and a one-tap share card for the comments.
 
 Every run is re-simulated on the server from its input log (the simulation is deterministic), and every generated course and endless zone is solved by a bot before anyone sees it.
 
