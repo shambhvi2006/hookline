@@ -29,7 +29,7 @@ const cityFor = (day: string): Endless => {
   return e;
 };
 
-const parseEndlessBest = (s: string | undefined | null): BestRun | null => {
+export const parseEndlessBest = (s: string | undefined | null): BestRun | null => {
   const v = parseJson(s);
   if (typeof v !== 'object' || v === null) return null;
   const o = v as Record<string, unknown>;

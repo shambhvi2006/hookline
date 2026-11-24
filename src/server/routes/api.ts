@@ -19,7 +19,8 @@ import { RunRejected, getLeaderboard, getLook, getToday, reportArt, saveLook, su
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
 import { getEndless, getEndlessBoard, submitEndlessRun } from '../../shared/service/endless';
 import { getSplash } from '../../shared/service/daily-post';
-import { postLevel } from '../core/post';
+import { postLevel, shareComment } from '../core/post';
+import { shareRun } from '../../shared/service/share';
 import { redisKV } from '../core/redisKV';
 
 export const api = new Hono();
@@ -184,5 +185,20 @@ api.get('/splash', async (c) => {
     return c.json<SplashResponse>(await getSplash(redisKV, currentUser(), new Date()));
   } catch (e) {
     return rejected(c, e, 'load splash');
+  }
+});
+
+// ---------------------------------------------------------------- share
+
+api.post('/share', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to share');
+  const postId = context.postId;
+  if (!postId) return fail(c, 400, 'open a Hookline post to share');
+  try {
+    const body: unknown = await c.req.json();
+    return c.json(await shareRun(redisKV, user, body, new Date(), (text) => shareComment(postId, user, text)));
+  } catch (e) {
+    return rejected(c, e, 'share');
   }
 });

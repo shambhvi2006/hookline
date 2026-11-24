@@ -39,6 +39,18 @@ const call = async <T extends { type: string }>(path: string, type: T['type'], i
 export const reportArt = (username: string): Promise<{ type: 'report'; hidden: boolean } | null> =>
   call<{ type: 'report'; hidden: boolean }>('/api/report-art', 'report', { method: 'POST', body: JSON.stringify({ username }) });
 
+/** Shares your verified result as a comment on this post. Reports the server's reason when it says no. */
+export const shareResult = async (body: { kind: 'daily' | 'endless'; levels?: string }): Promise<{ ok: true } | { error: string }> => {
+  try {
+    const res = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+    if (res.ok) return { ok: true };
+    const data = (await res.json().catch(() => null)) as { message?: unknown } | null;
+    return { error: typeof data?.message === 'string' ? data.message : `server said ${res.status}` };
+  } catch {
+    return { error: "can't reach the server (sharing works inside Reddit)" };
+  }
+};
+
 export const fetchSplash = (): Promise<SplashResponse | null> => call<SplashResponse>('/api/splash', 'splash');
 
 export const fetchToday = (): Promise<TodayResponse | null> => call<TodayResponse>('/api/today', 'today');

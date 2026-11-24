@@ -16,7 +16,7 @@ export const MAX_ATTEMPTS_PER_DAY = 3000;
 const TOP_GHOSTS = 3;
 
 export const dayOf = (now: Date): string => now.toISOString().slice(0, 10);
-const prevDay = (day: string): string => new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
+export const prevDay = (day: string): string => new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
 
 const K = {
   best: (day: string, user: string) => `best:${day}:${user}`,
@@ -65,7 +65,7 @@ export const parseBest = (s: string | undefined | null): BestRun | null => {
 };
 
 type Streak = { last: string; count: number };
-const parseStreak = (s: string | undefined): Streak => {
+export const parseStreak = (s: string | undefined): Streak => {
   const v = parseJson(s);
   if (typeof v === 'object' && v !== null) {
     const o = v as Record<string, unknown>;
@@ -74,7 +74,7 @@ const parseStreak = (s: string | undefined): Streak => {
   return { last: '', count: 0 };
 };
 
-const currentStreak = (s: Streak, day: string): number => (s.last === day || s.last === prevDay(day) ? s.count : 0);
+export const currentStreak = (s: Streak, day: string): number => (s.last === day || s.last === prevDay(day) ? s.count : 0);
 
 const rankOf = async (kv: KV, day: string, user: string): Promise<number | null> => {
   const r = await kv.zRank(K.board(day), user);

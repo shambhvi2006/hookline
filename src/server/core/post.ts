@@ -35,3 +35,13 @@ export const postLevel: PostLevel = async ({ id, name, creator }) => {
   });
   return { postId: post.id, url: post.url };
 };
+
+/** A player's shared result: posted as them (they tapped Share); as the app, with their name, if that isn't allowed. */
+export const shareComment = async (postId: string, user: string, text: string): Promise<void> => {
+  try {
+    await reddit.submitComment({ id: asT3(postId), text, runAs: 'USER' });
+  } catch (e) {
+    console.error('share as user failed, posting as the app', e);
+    await reddit.submitComment({ id: asT3(postId), text: `u/${user} shared their run:\n\n${text}`, runAs: 'APP' });
+  }
+};

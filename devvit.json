@@ -2,7 +2,11 @@
   "$schema": "https://developers.reddit.com/schema/config-file.v1.json",
   "name": "hookingline",
   "permissions": {
-    "redis": true
+    "redis": true,
+    "reddit": {
+      "enable": true,
+      "scope": "user"
+    }
   },
   "post": {
     "dir": "dist/client",

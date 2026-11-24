@@ -259,6 +259,11 @@ export const sfx = {
     noise(0.6, { freq: 2800, to: 700, q: 0.6, vol: 0.08, delay: 0.05 });
     pluck(midi(91), 0.06, 0.1, 0.4);
   },
+  /** skimmed past danger: a quick airy swish with a bright ping */
+  nearMiss(): void {
+    noise(0.25, { freq: 4000, to: 900, q: 1.5, vol: 0.12 });
+    pluck(midi(88), 0.08, 0.04, 0.3);
+  },
   /** tutorial prompt: a gentle "now!" cue */
   cue(): void {
     pluck(midi(72), 0.1);

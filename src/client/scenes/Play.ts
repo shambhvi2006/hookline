@@ -13,6 +13,8 @@ import {
   zoneName,
   zoneOf,
   MAX_SPEED,
+  PLAYER_RADIUS,
+  moverDistance,
   VIEW_H,
   dailyCourse,
   levelCourse,
@@ -34,7 +36,7 @@ import type { Look } from '../../shared/swinger';
 import { emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
-import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postRun } from '../game/api';
+import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postRun, shareResult } from '../game/api';
 import type { EndlessResponse, TodayResponse } from '../../shared/api';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
@@ -208,6 +210,12 @@ export class Play extends Phaser.Scene {
   private level = 0;
   private bannerAt = -9999;
   private popAt = -9999;
+  /** grabs in a row without touching a roof (cosmetic: the music and rope follow it) */
+  private flow = 0;
+  private flowAt = -9999;
+  private flowText!: Phaser.GameObjects.Text;
+  private nearAt = -9999;
+  private slowUntil = 0;
   private trainAt = -9999;
   private searchAt = -9999;
   private endless: Endless | null = null;
@@ -217,6 +225,8 @@ export class Play extends Phaser.Scene {
   private passedBest = false;
   private bestTag!: Phaser.GameObjects.Text;
   private muteBtn!: Phaser.GameObjects.Text;
+  private shareBtn!: Phaser.GameObjects.Text;
+  private shareState: 'idle' | 'sending' | 'done' | string = 'idle';
   private dock: { icon: Phaser.GameObjects.Text; label: Phaser.GameObjects.Text; zone: Phaser.GameObjects.Zone; accent: number | null }[] = [];
   private tipText!: Phaser.GameObjects.Text;
   /** practice run: slow-motion coach */
@@ -324,6 +334,17 @@ export class Play extends Phaser.Scene {
     this.mapStars = this.course.sections.map(() => text(11, THEME.gold, '700').setOrigin(0.5, 0));
     this.dark = this.makeDarkness();
     this.bestTag = text(11, THEME.gold, '800').setOrigin(0.5, 1);
+    this.flowText = text(20, '#7cf7d4', '800').setOrigin(0.5, 0);
+    this.shareBtn = text(16, '#0b0e1c', '800')
+      .setOrigin(0.5, 0)
+      .setPadding(22, 13, 22, 13)
+      .setBackgroundColor('#ffd84a')
+      .setShadow(0, 0, '#000', 0)
+      .setInteractive({ useHandCursor: true });
+    this.shareBtn.on('pointerup', () => {
+      sfx.click();
+      void this.share();
+    });
     this.muteBtn = text(18, THEME.hud, '700')
       .setOrigin(1, 0)
       .setPadding(12, 10, 12, 10) // ≥ 44 px touch target
@@ -359,6 +380,8 @@ export class Play extends Phaser.Scene {
       ...this.dock.flatMap((d) => [d.icon, d.label, d.zone]),
       this.bestTag,
       this.muteBtn,
+      this.shareBtn,
+      this.flowText,
       this.serverText,
       ...this.tagTexts,
       this.starText,
@@ -469,6 +492,33 @@ export class Play extends Phaser.Scene {
       this.saveRecord();
     }
     saveServerProgress(t.me.bestRankEver, t.me.streak);
+  }
+
+  /** Per-level row for the share card: how today went in each level (from your deaths). */
+  private levelEmoji(): string {
+    const c = this.course;
+    return c.sections
+      .map((_, i) => {
+        const n = this.record.deaths.filter((x) => sectionIndexAt(c, x) === i).length;
+        return n === 0 ? '🟩' : n <= 3 ? '🟨' : '🟥';
+      })
+      .join('');
+  }
+
+  private canShare(): boolean {
+    const tg = this.target;
+    if (tg.kind === 'daily') return this.mode === 'won' && !!this.server?.username;
+    if (tg.kind === 'endless') return this.mode === 'dead' && !!this.endlessServer?.username && this.record.bestMaxX > 0;
+    return false;
+  }
+
+  private async share(): Promise<void> {
+    if (this.shareState === 'sending' || this.shareState === 'done') return;
+    this.shareState = 'sending';
+    const kind = this.target.kind === 'endless' ? 'endless' : 'daily';
+    const r = await shareResult(kind === 'daily' ? { kind, levels: this.levelEmoji() } : { kind });
+    if (!this.live) return;
+    this.shareState = 'ok' in r ? 'done' : r.error;
   }
 
   private saveRecord(): void {
@@ -621,11 +671,15 @@ export class Play extends Phaser.Scene {
     this.trainAt = -9999;
     this.searchAt = -9999;
     this.passedBest = false;
+    this.flow = 0;
+    this.nearAt = -9999;
+    this.slowUntil = 0;
     sfx.reset();
   }
 
   private endRun(): void {
     const p = this.p;
+    this.shareState = 'idle';
     this.endedAt = this.time.now;
     this.record.attempts++;
     this.totalAttempts++;
@@ -686,7 +740,7 @@ export class Play extends Phaser.Scene {
       this.timeScale = teach ? this.timeScale * Math.exp(-dt * 14) : lerp(this.timeScale, 1, 1 - Math.exp(-dt * 6));
     } else {
       this.prompt = null;
-      this.timeScale = 1;
+      this.timeScale = this.time.now < this.slowUntil ? 0.4 : 1;
     }
     if (this.mode === 'run') {
       this.acc += dt * this.timeScale;
@@ -699,6 +753,7 @@ export class Play extends Phaser.Scene {
         const was = { hook: this.p.hook, roof: this.p.onRoof };
         step(this.course, this.p, { hold, choice: this.choice });
         this.tickSounds(was);
+        this.checkNearMiss();
         this.checkSplits();
         if (this.p.dead || this.p.finished) {
           this.endRun();
@@ -713,7 +768,7 @@ export class Play extends Phaser.Scene {
     const pos = { x: lerp(this.prev.x, this.p.x, alpha), y: lerp(this.prev.y, this.p.y, alpha) };
     if (this.mode === 'run') {
       this.trail.push(pos);
-      if (this.trail.length > TRAIL_LEN) this.trail.shift();
+      while (this.trail.length > TRAIL_LEN + Math.min(this.flow, 10) * 3) this.trail.shift();
     }
     this.updateCamera(pos, dt);
     this.streamEndless();
@@ -723,6 +778,34 @@ export class Play extends Phaser.Scene {
     this.drawHud(pos);
   }
 
+  /** Skimmed past something deadly by a hair: a "CLOSE!" pop and a split-second slow-mo. */
+  private checkNearMiss(): void {
+    const p = this.p;
+    if (p.dead || p.onRoof || this.time.now - this.nearAt < 900 || this.target.kind === 'tutorial') return;
+    const c = this.course;
+    const r = PLAYER_RADIUS;
+    const gap = (rect: { x: number; y: number; w: number; h: number }): number => {
+      const cx = clamp(p.x, rect.x, rect.x + rect.w);
+      const cy = clamp(p.y, rect.y, rect.y + rect.h);
+      return Math.hypot(p.x - cx, p.y - cy) - r;
+    };
+    let near = Infinity;
+    for (const sp of c.spikes) if (Math.abs(sp.x + sp.w / 2 - p.x) < sp.w / 2 + 40) near = Math.min(near, gap(sp));
+    for (const b of c.buildings) {
+      // walls only: being above a roof is normal
+      if (p.y < b.y || Math.abs(b.x + b.w / 2 - p.x) > b.w / 2 + 40) continue;
+      near = Math.min(near, gap(b));
+    }
+    for (const m of c.movers) if (Math.abs(m.x - p.x) < m.len + m.amp + 80) near = Math.min(near, moverDistance(m, p.tick, p.x, p.y) - r);
+    if (near > 0 && near < 7) {
+      this.nearAt = this.time.now;
+      this.slowUntil = this.time.now + 260;
+      this.popText.setText('CLOSE!').setColor('#7cf7d4');
+      this.popAt = this.time.now;
+      sfx.nearMiss();
+    }
+  }
+
   /** Sounds for what happened on this tick (grab, let go, land, hop). The sim itself stays silent. */
   private tickSounds(was: { hook: number; roof: boolean }): void {
     const p = this.p;
@@ -730,11 +813,18 @@ export class Play extends Phaser.Scene {
     if (was.hook === -1 && p.hook !== -1) {
       sfx.grab();
       this.learned.hold++;
+      this.flow++;
+      if (this.flow >= 3) this.flowAt = this.time.now;
     } else if (was.hook !== -1 && p.hook === -1) {
       sfx.release();
       this.learned.release++;
     }
-    if (!was.roof && p.onRoof) sfx.land();
+    if (!was.roof && p.onRoof) {
+      sfx.land();
+      // touching a roof ends the flow (and the tune starts over)
+      this.flow = 0;
+      sfx.reset();
+    }
     else if (was.roof && !p.onRoof && p.vy < -500) {
       sfx.hop();
       this.learned.hop++;
@@ -1333,7 +1423,14 @@ export class Play extends Phaser.Scene {
     drawTrail(g, this.look, this.trail, speed01);
     const hook = c.hooks[p.hook];
     const hookPt = hook ? { x: hookX(hook, tick), y: hook.y } : null;
-    if (hookPt && this.mode === 'run') drawRope(g, this.look, pos, hookPt);
+    if (hookPt && this.mode === 'run') {
+      if (this.flow >= 3) {
+        // the rope glows hotter the longer your flow
+        const k = Math.min(1, (this.flow - 2) / 8);
+        g.lineStyle(7 + k * 5, 0x7cf7d4, 0.12 + k * 0.18).lineBetween(pos.x, pos.y, hookPt.x, hookPt.y);
+      }
+      drawRope(g, this.look, pos, hookPt);
+    }
 
     if (this.mode === 'dead') {
       const t = Math.min(1, (this.time.now - this.endedAt) / 300);
@@ -1561,6 +1658,9 @@ export class Play extends Phaser.Scene {
     this.twistBlurb.setVisible(this.mode === 'ready');
     const popT = (this.time.now - this.popAt) / 700;
     this.popText.setVisible(popT < 1).setAlpha(1 - popT).setY(h * 0.22 - popT * 30);
+    const fl = this.mode === 'run' && this.flow >= 3;
+    const bump = 1 + 0.25 * clamp(1 - (this.time.now - this.flowAt) / 180, 0, 1);
+    this.flowText.setVisible(fl).setText(`FLOW ×${this.flow}`).setScale(bump).setPosition(w / 2, 96);
     this.drawDock(this.mode !== 'run');
     const pad2 = Math.max(14, Math.min(24, w * 0.04));
     this.muteBtn
@@ -1657,6 +1757,15 @@ export class Play extends Phaser.Scene {
       if (this.totalAttempts < HINT_ATTEMPTS && this.target.kind !== 'tutorial') this.drawHints(pos);
     }
     this.drawCoach(pos);
+    const share = this.canShare();
+    this.shareBtn.setVisible(share);
+    if (share) {
+      const st = this.shareState;
+      this.shareBtn
+        .setText(st === 'idle' ? '↗  Share my result' : st === 'sending' ? 'Sharing…' : st === 'done' ? 'Shared in the comments ✓' : `Couldn't share: ${st}`)
+        .setBackgroundColor(st === 'done' ? '#2fe0b0' : st === 'idle' || st === 'sending' ? '#ffd84a' : '#ff8a8d')
+        .setPosition(w / 2, this.msg2.y + this.msg2.height + 26);
+    }
   }
 
   // ---------------------------------------------------------------- events, levels, effects
