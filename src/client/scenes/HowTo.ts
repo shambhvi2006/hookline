@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { lp, uiCamera, vh, vw } from '../game/view';
 import { twistFor } from '../../shared/sim';
 import { loadLook, markHowToSeen } from '../game/storage';
 import { TWIST_INFO, drawStarShape } from '../game/extrasDraw';
@@ -128,7 +129,8 @@ export class HowTo extends Phaser.Scene {
     const res = Math.min(window.devicePixelRatio || 1, 2);
     const text = (size: number, color: string, weight = '700'): Phaser.GameObjects.Text =>
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res);
-    this.cameras.main.setBackgroundColor(THEME.skyTop);
+    this.cameras.main.setBackgroundColor(THEME.skyTop)
+    uiCamera(this.cameras.main);
     this.g = this.add.graphics();
     this.title = text(28, THEME.hud, '800').setOrigin(0.5, 0);
     this.body = text(20, THEME.hud, '600').setOrigin(0.5, 0).setAlign('center').setLineSpacing(6);
@@ -137,7 +139,8 @@ export class HowTo extends Phaser.Scene {
     this.skip = text(14, THEME.hudMuted, '700').setOrigin(1, 0).setPadding(12, 10, 12, 10).setText('Skip');
     this.practice = text(16, '#0b0e1c', '800').setOrigin(0.5).setPadding(22, 13, 22, 13).setBackgroundColor('#2fe0b0').setText('▶ Practice run');
 
-    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointerup', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       const hit = (t: Phaser.GameObjects.Text): boolean => t.visible && t.getBounds().contains(p.x, p.y);
       if (hit(this.next)) this.go(1);
       else if (hit(this.back)) this.go(-1);
@@ -170,8 +173,8 @@ export class HowTo extends Phaser.Scene {
   }
 
   private layout(): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const card = CARDS[this.index]!;
     const tw = TWIST_INFO[twistFor(today())];
     const body =
@@ -194,8 +197,8 @@ export class HowTo extends Phaser.Scene {
   }
 
   override update(time: number): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const t = time / 1000;
     const g = this.g;
     g.clear();

@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { lp, uiCamera, vh, vw } from '../game/view';
 import type { LevelListResponse, LevelSort, LevelSummary } from '../../shared/api';
 import { fetchLevel, fetchLevels } from '../game/api';
 import { FONT, THEME } from '../game/theme';
@@ -42,7 +43,8 @@ export class Levels extends Phaser.Scene {
     const res = Math.min(window.devicePixelRatio || 1, 2);
     const text = (size: number, color: string, weight = '700'): Phaser.GameObjects.Text =>
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(3);
-    this.cameras.main.setBackgroundColor(THEME.skyTop);
+    this.cameras.main.setBackgroundColor(THEME.skyTop)
+    uiCamera(this.cameras.main);
     this.g = this.add.graphics().setDepth(1);
     this.title = text(24, THEME.hud, '800').setText('Community levels');
     this.sub = text(13, THEME.hudMuted, '600');
@@ -50,14 +52,16 @@ export class Levels extends Phaser.Scene {
     this.build = text(16, '#0b0e1c', '800').setText('+ Build a level').setPadding(18, 12, 18, 12).setBackgroundColor('#ffd84a').setDepth(5);
     this.tabs = TABS.map((t) => text(14, THEME.hud, '800').setText(t.label).setPadding(14, 10, 14, 10).setDepth(5));
 
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointerdown', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       this.drag = { y: p.y, scroll: this.scroll };
     });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointermove', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       if (this.drag && p.isDown) this.setScroll(this.drag.scroll - (p.y - this.drag.y));
     });
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.setScroll(this.scroll + dy));
-    this.input.on('pointerup', (p: Phaser.Input.Pointer) => this.tap(p));
+    this.input.on('pointerup', (raw: Phaser.Input.Pointer) => this.tap(lp(raw)));
     this.input.keyboard?.on('keydown-ESC', () => this.scene.start('Play', { target: { kind: 'daily' } }));
     this.scale.on('resize', this.layout, this);
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off('resize', this.layout, this));
@@ -151,7 +155,7 @@ export class Levels extends Phaser.Scene {
     return 150;
   }
   private listBottom(): number {
-    return this.scale.height - 76;
+    return vh(this) - 76;
   }
 
   private setScroll(v: number): void {
@@ -160,8 +164,8 @@ export class Levels extends Phaser.Scene {
   }
 
   private layout(): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     this.title.setPosition(16, 16);
     this.back.setPosition(16, h - 16 - this.back.height);
     this.build.setPosition(w - 16 - this.build.width, h - 16 - this.build.height);
@@ -173,8 +177,8 @@ export class Levels extends Phaser.Scene {
   }
 
   override update(time: number): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const g = this.g;
     g.clear();
     g.fillGradientStyle(THEME.skyTop, THEME.skyTop, THEME.skyBottom, THEME.skyBottom, 1).fillRect(0, 0, w, h);

@@ -115,6 +115,9 @@ src/
 ## Sound (Nov 23)
 - All sound is synthesized in `game/sfx.ts` (oscillators + filtered noise): no audio files. Audio unlocks on the first pointerdown/keydown/touchend (game.ts). Play derives sounds from state changes around each `step` (`tickSounds`): the sim stays silent and deterministic. Mute button (top right, hidden while running).
 
+## Sharp rendering (Nov 24)
+- Phaser 4 has no `resolution`: game.ts creates the canvas at RES × the CSS size (RES = devicePixelRatio capped at 2, game/view.ts) with Scale.NONE + zoom 1/RES, and resizes it to the container. Scenes work in CSS pixels: use `vw(this)`/`vh(this)` (never `this.scale.width` for layout), `uiCamera(cam)` for screen-space cameras, `lp(pointer)` in input handlers. Camera sizes/viewports and Play's world zoom (`zoom * RES`) are in canvas pixels. Baked chunk/layer textures are still 1×.
+
 ## Roadmap decisions (Nov 22)
 - Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).
 - Community levels: build → clear it yourself (server replays your clear) → publish as its own Reddit post; the post title is the level name. Two boards: fastest on the daily, and "hardest level" = lowest clear rate (min 20 attempts from 5+ players, creator's runs excluded).

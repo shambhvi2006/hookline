@@ -36,7 +36,7 @@ export const THEME = {
   markerAuto: 0xffffff,
   markerFar: 0x2fe0b0,
   hud: '#eef1fa',
-  hudMuted: '#a3abc4',
+  hudMuted: '#c6cce0', // bright enough to read over the skyline on phones
   good: '#2fe0b0',
   bad: '#ff5a5f',
   gold: '#ffd84a',

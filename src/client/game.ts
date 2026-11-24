@@ -2,6 +2,7 @@ import * as Phaser from 'phaser';
 import { context } from '@devvit/web/client';
 import { setBootLevel } from './game/levelStore';
 import { unlock } from './game/sfx';
+import { RES } from './game/view';
 import { Builder } from './scenes/Builder';
 import { Creator } from './scenes/Creator';
 import { HowTo } from './scenes/HowTo';
@@ -13,9 +14,13 @@ const config: Phaser.Types.Core.GameConfig = {
   type: Phaser.AUTO,
   parent: 'game-container',
   backgroundColor: '#070a1f',
+  // Rendered at RES × the CSS size and shown at the CSS size, so phones get sharp pixels
+  // (see game/view.ts). The size follows the container (fitToContainer below).
   scale: {
-    mode: Phaser.Scale.RESIZE,
-    autoCenter: Phaser.Scale.CENTER_BOTH,
+    mode: Phaser.Scale.NONE,
+    width: 360 * RES,
+    height: 640 * RES,
+    zoom: 1 / RES,
   },
   input: { activePointers: 3 },
   render: { antialias: true },
@@ -26,7 +31,19 @@ const config: Phaser.Types.Core.GameConfig = {
 document.addEventListener('DOMContentLoaded', () => {
   // a community level's own post opens straight into that level
   setBootLevel(postLevelId());
-  const game = new Phaser.Game(config);
+  const container = document.getElementById('game-container');
+  const startW = Math.max(1, Math.round(container?.clientWidth || window.innerWidth));
+  const startH = Math.max(1, Math.round(container?.clientHeight || window.innerHeight));
+  const game = new Phaser.Game({ ...config, scale: { ...config.scale, width: startW * RES, height: startH * RES } });
+  const fitToContainer = (): void => {
+    const w = Math.max(1, Math.round(container?.clientWidth ?? window.innerWidth));
+    const h = Math.max(1, Math.round(container?.clientHeight ?? window.innerHeight));
+    if (game.scale.width !== w * RES || game.scale.height !== h * RES) game.scale.resize(w * RES, h * RES);
+    game.scale.setZoom(1 / RES);
+  };
+  game.events.once(Phaser.Core.Events.READY, fitToContainer);
+  window.addEventListener('resize', fitToContainer);
+  if (container && 'ResizeObserver' in window) new ResizeObserver(fitToContainer).observe(container);
   // audio may only start from a user gesture: any first tap or key unlocks it
   for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) document.addEventListener(ev, unlock, { capture: true, passive: true });
 

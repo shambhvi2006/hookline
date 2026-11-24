@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { lp, uiCamera, vh, vw } from '../game/view';
 import {
   ART_SIZE,
   BODIES,
@@ -92,7 +93,8 @@ export class Creator extends Phaser.Scene {
     const text = (size: number, color: string, weight = '700'): Phaser.GameObjects.Text =>
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res);
 
-    this.cameras.main.setBackgroundColor(THEME.skyTop);
+    this.cameras.main.setBackgroundColor(THEME.skyTop)
+    uiCamera(this.cameras.main);
     this.panel = this.add.graphics().setDepth(1);
     this.chrome = this.add.graphics().setDepth(5);
     this.preview = this.add.graphics().setDepth(6);
@@ -112,8 +114,8 @@ export class Creator extends Phaser.Scene {
   // ---------------------------------------------------------------- layout
 
   private layout(): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const pad = 16;
     this.title.setPosition(pad, pad);
     const previewH = Math.min(240, Math.max(170, h * 0.3));
@@ -146,7 +148,7 @@ export class Creator extends Phaser.Scene {
     this.panelTexts = [];
     this.cells = [];
     this.headers = [];
-    const w = this.scale.width;
+    const w = vw(this);
     const pad = 16;
     const L = this.look;
     const P = this.progress;
@@ -385,14 +387,16 @@ export class Creator extends Phaser.Scene {
   // ---------------------------------------------------------------- input
 
   private setupInput(): void {
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointerdown', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       if (this.paintAt(p.x, p.y)) {
         this.painting = true;
         return;
       }
       if (p.y >= this.panelTop && p.y < this.panelBottom) this.dragStart = { y: p.y, scroll: this.scroll, moved: false };
     });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointermove', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       if (this.painting && p.isDown) {
         this.paintAt(p.x, p.y);
         return;
@@ -403,7 +407,8 @@ export class Creator extends Phaser.Scene {
       if (this.dragStart.moved) this.setScroll(this.dragStart.scroll - dy);
     });
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.setScroll(this.scroll + dy));
-    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointerup', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       if (this.painting) {
         this.painting = false;
         saveLook(this.look);
@@ -478,15 +483,15 @@ export class Creator extends Phaser.Scene {
   }
 
   private showToast(msg: string): void {
-    this.toast.setText(msg).setPosition(this.scale.width / 2, this.panelTop + 30);
+    this.toast.setText(msg).setPosition(vw(this) / 2, this.panelTop + 30);
     this.toastUntil = this.time.now + 1800;
   }
 
   // ---------------------------------------------------------------- frame
 
   override update(time: number): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const t = time / 1000;
     const g = this.chrome;
     g.clear();

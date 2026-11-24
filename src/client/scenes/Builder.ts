@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { RES, lp, uiCamera, vh, vw } from '../game/view';
 import { navigateTo } from '@devvit/web/client';
 import {
   GRID,
@@ -101,7 +102,7 @@ export class Builder extends Phaser.Scene {
     const main = this.cameras.main;
     main.setBackgroundColor(THEME.skyTop);
     this.wg = this.add.graphics();
-    this.uiCam = this.cameras.add(0, 0, this.scale.width, this.scale.height);
+    this.uiCam = uiCamera(this.cameras.add(0, 0, this.scale.width, this.scale.height));
     this.ui = this.add.graphics().setDepth(1);
     const btn = (label: string, bg: string, color: string = THEME.hud) => text(15, color, '800').setText(label).setPadding(14, 13, 14, 13).setBackgroundColor(bg);
     this.backBtn = btn('◀', '#2a2f6a');
@@ -118,9 +119,9 @@ export class Builder extends Phaser.Scene {
     // the finish label lives in the world (it moves with the flag)
     this.uiCam.ignore(this.endLabel);
 
-    this.input.on('pointerdown', this.onDown, this);
-    this.input.on('pointermove', this.onMove, this);
-    this.input.on('pointerup', this.onUp, this);
+    this.input.on('pointerdown', (raw: Phaser.Input.Pointer) => this.onDown(lp(raw)));
+    this.input.on('pointermove', (raw: Phaser.Input.Pointer) => this.onMove(lp(raw)));
+    this.input.on('pointerup', (raw: Phaser.Input.Pointer) => this.onUp(lp(raw)));
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, dx: number, dy: number) => this.setCam(this.camX + (dx || dy) / this.zoom));
     this.input.keyboard?.on('keydown', (e: KeyboardEvent) => {
       if (this.overlay) return;
@@ -141,17 +142,17 @@ export class Builder extends Phaser.Scene {
   // ---------------------------------------------------------------- geometry
 
   private viewH(): number {
-    return this.scale.height - TOP_H - TOOL_H * 2 - 8;
+    return vh(this) - TOP_H - TOOL_H * 2 - 8;
   }
 
   private layout(): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
-    this.uiCam.setSize(w, h);
+    const w = vw(this);
+    const h = vh(this);
+    this.uiCam.setSize(this.scale.width, this.scale.height);
     this.zoom = Math.max(0.3, this.viewH() / (WORLD_BOTTOM - WORLD_TOP));
     const main = this.cameras.main;
-    main.setViewport(0, TOP_H, w, this.viewH());
-    main.setZoom(this.zoom);
+    main.setViewport(0, TOP_H * RES, this.scale.width, this.viewH() * RES); // viewport is in canvas pixels
+    main.setZoom(this.zoom * RES);
     this.setCam(this.camX);
     this.backBtn.setPosition(8, 8);
     this.undoBtn.setPosition(this.backBtn.x + this.backBtn.width + 6, 8);
@@ -165,7 +166,7 @@ export class Builder extends Phaser.Scene {
   }
 
   private viewW(): number {
-    return this.scale.width / this.zoom;
+    return vw(this) / this.zoom;
   }
 
   /** camX = world x at the left edge of the view. */
@@ -185,7 +186,7 @@ export class Builder extends Phaser.Scene {
   }
 
   private miniRect(): { x: number; y: number; w: number; h: number } {
-    return { x: 10, y: 104, w: this.scale.width - 20, h: 26 };
+    return { x: 10, y: 104, w: vw(this) - 20, h: 26 };
   }
 
   // ---------------------------------------------------------------- editing
@@ -319,8 +320,8 @@ export class Builder extends Phaser.Scene {
 
   private onDown(p: Phaser.Input.Pointer): void {
     if (this.overlay) return;
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     // top buttons
     const hit = (t: Phaser.GameObjects.Text): boolean => t.getBounds().contains(p.x, p.y);
     if (hit(this.backBtn)) return void this.scene.start('Levels');
@@ -610,8 +611,8 @@ export class Builder extends Phaser.Scene {
   }
 
   private drawUi(): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const g = this.ui;
     const L = this.draft.level;
     g.clear();

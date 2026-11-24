@@ -40,6 +40,7 @@ import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
 import { isMuted, setMuted, setWind, sfx, unlock } from '../game/sfx';
+import { RES, uiCamera, vh, vw } from '../game/view';
 import { TWIST_INFO, drawDrop, drawMover, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
 
 type Mode = 'ready' | 'run' | 'dead' | 'won';
@@ -285,10 +286,10 @@ export class Play extends Phaser.Scene {
     this.dark = null;
 
     // cameras: sky (main, no zoom) -> world (zoomed, follows) -> hud (screen space)
-    this.skyCam = this.cameras.main;
+    this.skyCam = uiCamera(this.cameras.main);
     this.skyCam.setBackgroundColor(THEME.skyTop);
     this.worldCam = this.cameras.add(0, 0, this.scale.width, this.scale.height);
-    this.hudCam = this.cameras.add(0, 0, this.scale.width, this.scale.height);
+    this.hudCam = uiCamera(this.cameras.add(0, 0, this.scale.width, this.scale.height));
 
     this.sky = this.add.graphics();
     this.bakeLayers();
@@ -537,7 +538,7 @@ export class Play extends Phaser.Scene {
     this.input.on('pointerdown', (ptr: Phaser.Input.Pointer, over: Phaser.GameObjects.GameObject[]) => {
       unlock(); // browsers only start audio from a gesture
       if (over.length > 0) return; // tapped a button
-      const w = this.scale.width;
+      const w = this.scale.width; // ptr.x is in canvas pixels too
       const c: Choice = ptr.x < w * EDGE_ZONE ? 'high' : ptr.x > w * (1 - EDGE_ZONE) ? 'far' : 'auto';
       this.pointers.set(ptr.id, c);
       this.press(c);
@@ -759,16 +760,16 @@ export class Play extends Phaser.Scene {
   // ---------------------------------------------------------------- camera
 
   private targetZoom(speed: number): number {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const base = Math.min(h / 700, w / 380); // >= 380 world px wide: one full grab range ahead of the player
     const fast = clamp((speed - 450) / (MAX_SPEED - 450), 0, 1);
     return base * lerp(1, 0.78, fast);
   }
 
   private cameraTarget(pos: Pt, zoom: number): Pt {
-    const visW = this.scale.width / zoom;
-    const visH = this.scale.height / zoom;
+    const visW = vw(this) / zoom;
+    const visH = vh(this) / zoom;
     const lead = clamp(this.p.vx * 0.22, -60, 170);
     const x = pos.x + visW * 0.2 + lead;
     const band = BAND_BOTTOM - BAND_TOP;
@@ -782,7 +783,7 @@ export class Play extends Phaser.Scene {
     const t = this.cameraTarget({ x: this.p.x, y: this.p.y }, this.zoom);
     this.camX = t.x;
     this.camY = t.y;
-    this.worldCam.setZoom(this.zoom).centerOn(this.camX, this.camY);
+    this.worldCam.setZoom(this.zoom * RES).centerOn(this.camX, this.camY);
   }
 
   private updateCamera(pos: Pt, dt: number): void {
@@ -796,14 +797,14 @@ export class Play extends Phaser.Scene {
       this.camX = lerp(this.camX, t.x, 1 - Math.exp(-dt * 7));
       this.camY = lerp(this.camY, t.y, 1 - Math.exp(-dt * 4));
     }
-    this.worldCam.setZoom(this.zoom).centerOn(this.camX, this.camY);
+    this.worldCam.setZoom(this.zoom * RES).centerOn(this.camX, this.camY);
   }
 
   private onResize(): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
-    this.worldCam.setSize(w, h);
-    this.hudCam.setSize(w, h);
+    const w = vw(this);
+    const h = vh(this);
+    this.worldCam.setSize(this.scale.width, this.scale.height); // cameras are sized in canvas pixels
+    this.hudCam.setSize(this.scale.width, this.scale.height);
     for (const l of this.layers) l.sprite.setSize(w, l.h);
     const pad = Math.max(14, Math.min(24, w * 0.04));
     this.timerText.setPosition(pad, pad + 14);
@@ -877,8 +878,8 @@ export class Play extends Phaser.Scene {
   }
 
   private layoutDock(): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const n = this.dock.length;
     const dw = Math.min(w - 16, n === 1 ? 240 : 96 * n);
     const x0 = (w - dw) / 2;
@@ -902,8 +903,8 @@ export class Play extends Phaser.Scene {
     }
     if (!on || this.dock.length === 0) return;
     const g = this.hud;
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const n = this.dock.length;
     const dw = Math.min(w - 16, n === 1 ? 240 : 96 * n);
     const x0 = (w - dw) / 2;
@@ -929,7 +930,7 @@ export class Play extends Phaser.Scene {
     for (const sp of specs) {
       const key = `${sp.key}-${this.course.seed}`;
       if (this.textures.exists(key)) {
-        const sprite = this.add.tileSprite(0, 0, this.scale.width, sp.h, key).setOrigin(0, 1);
+        const sprite = this.add.tileSprite(0, 0, vw(this), sp.h, key).setOrigin(0, 1);
         this.layers.push({ sprite, factor: sp.factor, h: sp.h, anchor: sp.anchor });
         continue;
       }
@@ -952,7 +953,7 @@ export class Play extends Phaser.Scene {
       }
       g.generateTexture(key, LAYER_W, sp.h);
       g.destroy();
-      const sprite = this.add.tileSprite(0, 0, this.scale.width, sp.h, key).setOrigin(0, 1);
+      const sprite = this.add.tileSprite(0, 0, vw(this), sp.h, key).setOrigin(0, 1);
       this.layers.push({ sprite, factor: sp.factor, h: sp.h, anchor: sp.anchor });
     }
   }
@@ -1174,8 +1175,8 @@ export class Play extends Phaser.Scene {
   }
 
   private drawSky(pos: Pt): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const g = this.sky;
     const view = this.worldCam.worldView;
     const vy = (this.camY - (BAND_TOP + BAND_BOTTOM) / 2) * this.zoom;
@@ -1387,8 +1388,8 @@ export class Play extends Phaser.Scene {
   /** Foreground: power lines and poles scrolling faster than the world, plus street haze. */
   private drawForeground(): void {
     const g = this.fore;
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const view = this.worldCam.worldView;
     g.clear();
     // searchlights sweeping the sky (surprise)
@@ -1404,8 +1405,9 @@ export class Play extends Phaser.Scene {
       }
     }
     const warm = 1 - smooth(0, 0.55, this.nightness({ x: this.camX, y: 0 }));
-    if (warm > 0) g.fillStyle(0xff8a5c, 0.1 * warm).fillRect(0, 0, w, h);
-    g.fillGradientStyle(THEME.haze, THEME.haze, THEME.haze, THEME.haze, 0, 0, 0.35, 0.35);
+    if (warm > 0) g.fillStyle(0xff8a5c, 0.04 * warm).fillRect(0, 0, w, h);
+    // a light street haze only: more washed the whole bottom of the screen out on phones
+    g.fillGradientStyle(THEME.haze, THEME.haze, THEME.haze, THEME.haze, 0, 0, 0.16, 0.16);
     g.fillRect(0, h * 0.72, w, h * 0.28);
 
     const factor = 1.45;
@@ -1448,8 +1450,8 @@ export class Play extends Phaser.Scene {
   }
 
   private drawHud(pos: Pt): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const g = this.hud;
     const c = this.course;
     const p = this.p;
@@ -1594,6 +1596,13 @@ export class Play extends Phaser.Scene {
 
     // messages
     this.hintText.setVisible(false);
+    if (this.mode !== 'run' && this.msg.text) {
+      // a soft panel behind the centre message so it reads over any background
+      const mw = Math.min(w - 24, Math.max(this.msg.displayWidth, this.msg2.visible ? this.msg2.width : 0) + 40);
+      const top = this.msg.y - this.msg.displayHeight / 2 - 14;
+      const bottom = (this.msg2.visible && this.msg2.text ? this.msg2.y + this.msg2.height : this.msg.y + this.msg.displayHeight / 2) + 14;
+      g.fillStyle(0x070a1f, 0.55).fillRoundedRect(w / 2 - mw / 2, top, mw, bottom - top, 18);
+    }
     if (this.mode === 'ready') {
       const beat = 1 + 0.05 * Math.sin(this.time.now / 260);
       this.msg.setText('HOLD ANYWHERE').setScale(beat).setVisible(true);
@@ -1638,7 +1647,8 @@ export class Play extends Phaser.Scene {
         .setText(
           `${fmt(p.tick)}s${p.stars ? `  −  ${p.stars}★` : ''}${vs}` +
             (tg.kind === 'test' ? '\nNow you can publish it.' : '') +
-            `${score === this.record.bestScore && tg.kind !== 'test' ? '\nnew best!' : ''}\n${this.rankLine()}tap to go again`,
+            `${score === this.record.bestScore && tg.kind !== 'test' ? '\nnew best!' : ''}\n${this.rankLine()}tap to go again` +
+            (tg.kind === 'daily' ? "\nWant more? ∞ Endless keeps going." : ''),
         )
         .setVisible(true);
     } else {
@@ -1743,8 +1753,8 @@ export class Play extends Phaser.Scene {
     const slide = (1 - Math.min(1, t / 0.15)) * 40;
     const small = this.endless ? `ZONE ${this.level + 1} · ${(this.level * ZONE_W) / 10} m` : `LEVEL ${this.level + 1} OF ${this.course.sections.length}`;
     const big = this.endless ? zoneName(this.level) : (s?.name ?? '');
-    this.bannerSmall.setText(small).setAlpha(a).setX(this.scale.width / 2 + slide);
-    this.bannerBig.setText(big.toUpperCase()).setAlpha(a).setX(this.scale.width / 2 - slide);
+    this.bannerSmall.setText(small).setAlpha(a).setX(vw(this) / 2 + slide);
+    this.bannerBig.setText(big.toUpperCase()).setAlpha(a).setX(vw(this) / 2 - slide);
   }
 
   /** Level map: six levels as nodes on a path, with cleared state and stars found. */
@@ -1755,8 +1765,8 @@ export class Play extends Phaser.Scene {
     if (!show) return;
     const g = this.hud;
     const c = this.course;
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const n = c.sections.length;
     const mw = Math.min(w - 84, 460);
     const x0 = (w - mw) / 2;
@@ -1825,11 +1835,11 @@ export class Play extends Phaser.Scene {
     const view = this.worldCam.worldView;
     const sx = (pos.x - view.x) * this.zoom;
     const sy = (pos.y - view.y) * this.zoom;
-    const scale = (Math.max(this.scale.width, this.scale.height) * 0.9) / 512;
+    const scale = (Math.max(vw(this), vh(this)) * 0.9) / 512;
     this.dark.setPosition(sx, sy).setScale(scale);
     const half = 256 * scale;
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const g = this.fore;
     g.fillStyle(0x03040c, 0.88);
     g.fillRect(0, 0, w, Math.max(0, sy - half));
@@ -1857,7 +1867,7 @@ export class Play extends Phaser.Scene {
       // a finger pressing down, just above the dock: "hold anywhere"
       const g = this.hud;
       const pulse = 0.5 + 0.5 * Math.sin(this.time.now / 200);
-      const fx = this.scale.width / 2;
+      const fx = vw(this) / 2;
       const fy = this.msg2.y + this.msg2.height + 34;
       g.fillStyle(0xffffff, 0.08 + pulse * 0.18).fillCircle(fx, fy + 12, 22 + pulse * 10);
       g.fillStyle(0xffffff, 0.95).fillRoundedRect(fx - 8, fy - 12 + pulse * 6, 16, 36, 8);
@@ -1891,8 +1901,8 @@ export class Play extends Phaser.Scene {
       .setPosition(at.x, at.y - 46 * this.zoom - 10)
       .setVisible(true);
     // a finger at the bottom of the screen: down = hold, up = let go
-    const fx = this.scale.width / 2;
-    const fy = this.scale.height - 120;
+    const fx = vw(this) / 2;
+    const fy = vh(this) - 120;
     const down = this.prompt !== 'release';
     g.fillStyle(0xffffff, down ? 0.18 + pulse * 0.2 : 0.1).fillCircle(fx, fy + 10, down ? 34 : 26);
     g.fillStyle(0xffffff, 0.95).fillRoundedRect(fx - 9, fy - 14 + (down ? 8 : -6), 18, 40, 9);

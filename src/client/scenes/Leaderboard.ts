@@ -1,4 +1,5 @@
 import * as Phaser from 'phaser';
+import { lp, uiCamera, vh, vw } from '../game/view';
 import type { LeaderboardResponse, LeaderboardRow } from '../../shared/api';
 import { DEFAULT_LOOK } from '../../shared/swinger';
 import { fetchEndlessBoard, fetchLeaderboard, fetchLevelBoard, reportArt } from '../game/api';
@@ -45,21 +46,25 @@ export class Leaderboard extends Phaser.Scene {
     const res = Math.min(window.devicePixelRatio || 1, 2);
     const text = (size: number, color: string, weight = '700'): Phaser.GameObjects.Text =>
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(3);
-    this.cameras.main.setBackgroundColor(THEME.skyTop);
+    this.cameras.main.setBackgroundColor(THEME.skyTop)
+    uiCamera(this.cameras.main);
     this.g = this.add.graphics().setDepth(1);
     this.title = text(24, THEME.hud, '800').setText(this.levelId ? 'Fastest on this level' : this.endless ? 'Endless · farthest today' : "Today's fastest");
     this.sub = text(13, THEME.hudMuted, '600');
     this.back = text(16, '#0b0e1c', '800').setText('◀ Back').setPadding(20, 12, 20, 12).setBackgroundColor('#ffd84a').setDepth(5);
     this.hideBtn = text(13, THEME.hud, '700').setPadding(12, 10, 12, 10).setBackgroundColor('#2a2f6a').setDepth(5);
 
-    this.input.on('pointerdown', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointerdown', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       this.drag = { y: p.y, scroll: this.scroll };
     });
-    this.input.on('pointermove', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointermove', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       if (this.drag && p.isDown) this.setScroll(this.drag.scroll - (p.y - this.drag.y));
     });
     this.input.on('wheel', (_p: Phaser.Input.Pointer, _o: unknown, _dx: number, dy: number) => this.setScroll(this.scroll + dy));
-    this.input.on('pointerup', (p: Phaser.Input.Pointer) => {
+    this.input.on('pointerup', (raw: Phaser.Input.Pointer) => {
+      const p = lp(raw);
       const moved = this.drag ? Math.abs(p.y - this.drag.y) > 8 : false;
       this.drag = null;
       if (moved) return;
@@ -150,7 +155,7 @@ export class Leaderboard extends Phaser.Scene {
     return 96;
   }
   private listBottom(): number {
-    return this.scale.height - 76;
+    return vh(this) - 76;
   }
 
   private setScroll(v: number): void {
@@ -160,16 +165,16 @@ export class Leaderboard extends Phaser.Scene {
   }
 
   private layout(): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     this.title.setPosition(16, 16);
     this.back.setPosition(16, h - 16 - this.back.height);
     this.hideBtn.setPosition(w - 16 - this.hideBtn.width, h - 16 - this.hideBtn.height);
   }
 
   override update(time: number): void {
-    const w = this.scale.width;
-    const h = this.scale.height;
+    const w = vw(this);
+    const h = vh(this);
     const g = this.g;
     const t = time / 1000;
     g.clear();
