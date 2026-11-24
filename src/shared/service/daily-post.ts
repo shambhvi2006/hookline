@@ -7,7 +7,7 @@ import { sectionIndexAt } from '../sim/course.ts';
 import { twistFor } from '../sim/daily.ts';
 import type { Twist } from '../sim/types.ts';
 import type { KV } from './kv.ts';
-import { courseFor, dayOf, parseJson } from './service.ts';
+import { courseFor, dayOf, liveCount, markLive, parseJson } from './service.ts';
 
 export const TWIST_TITLES: Record<Twist, string> = {
   calm: 'Calm night',
@@ -146,8 +146,10 @@ export const getSplash = async (kv: KV, user: string | null, now: Date): Promise
     me = { streak: live ? (st.count as number) : 0, rank: rank === undefined ? null : rank + 1 };
   }
   const lead = s.top[0];
+  await markLive(kv, user, now);
   return {
     type: 'splash',
+    live: await liveCount(kv, now),
     day,
     twist: s.twist,
     players: s.players,

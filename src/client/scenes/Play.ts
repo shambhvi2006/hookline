@@ -49,7 +49,7 @@ import { RES, uiCamera, vh, vw } from '../game/view';
 import { TWIST_INFO, drawDrop, drawMover, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
 
 type Mode = 'ready' | 'run' | 'dead' | 'won';
-type OtherGhost = { username: string; rank: number; look: Look | null; path: Pt[] };
+type OtherGhost = { username: string; rank: number; look: Look | null; path: Pt[]; rival?: boolean };
 type Effect = { kind: 'burst' | 'firework'; x: number; y: number; start: number; color: number };
 type Pt = { x: number; y: number };
 
@@ -361,7 +361,7 @@ export class Play extends Phaser.Scene {
     this.serverText = text(13, THEME.hud, '700').setOrigin(0.5, 0).setAlign('center');
     this.tipText = text(16, THEME.gold, '800').setOrigin(0.5, 0).setAlign('center');
     this.buildDock(text);
-    this.tagTexts = [0, 1].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
+    this.tagTexts = [0, 1, 2].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
     this.hideArt = loadHideArt();
     this.hiddenArtists = loadHiddenArtists();
     const skyObjs = [this.sky, ...this.layers.map((l) => l.sprite)];
@@ -484,6 +484,8 @@ export class Play extends Phaser.Scene {
       .filter((g) => g.username !== t.username)
       .slice(0, 2)
       .map((g) => ({ username: g.username, rank: g.rank, look: g.look, path: trace(this.course, g.log) }));
+    // your rival: the player just above you (beat them and you move up a place)
+    if (t.rival) this.others.push({ username: t.rival.username, rank: t.rival.rank, look: t.rival.look, path: trace(this.course, t.rival.log), rival: true });
     const best = t.me.best;
     if (best && (this.record.bestScore === null || best.score < this.record.bestScore)) {
       this.record.bestScore = best.score;
@@ -1434,7 +1436,7 @@ export class Play extends Phaser.Scene {
       if (tag) {
         const on = !!q && this.mode !== 'dead' && q.x > view.x && q.x < view.right;
         tag.setVisible(on);
-        if (q && on) tag.setText(`#${o.rank} ${o.username}`).setPosition((q.x - view.x) * this.zoom, (q.y - view.y) * this.zoom - 24 * this.zoom);
+        if (q && on) tag.setText(o.rival ? `rival · #${o.rank} ${o.username}` : `#${o.rank} ${o.username}`).setPosition((q.x - view.x) * this.zoom, (q.y - view.y) * this.zoom - 24 * this.zoom);
       }
     });
     const best = this.ghostAt(this.bestPath, ghostTick, alpha);
@@ -1770,7 +1772,8 @@ export class Play extends Phaser.Scene {
         sv
           ? [
               lead ? `#1 today: ${lead.username} · ${fmt(lead.score)}s` : 'No one has finished today yet. Be first!',
-              `${sv.stats.players} ${sv.stats.players === 1 ? 'player' : 'players'}` +
+              (sv.live > 1 ? `🟢 ${sv.live} swinging now · ` : '') +
+                `${sv.stats.players} ${sv.stats.players === 1 ? 'player' : 'players'}` +
                 (sv.me.rank ? ` · you're #${sv.me.rank}` : '') +
                 (sv.me.streak > 1 ? ` · ${sv.me.streak}-day streak` : ''),
             ].join('\n')

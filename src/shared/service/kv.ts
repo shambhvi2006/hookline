@@ -15,9 +15,14 @@ export type KV = {
   /** 0-based rank by ascending score */
   zRank(key: string, member: string): Promise<number | undefined>;
   zCard(key: string): Promise<number>;
+  /** delete the key after `seconds` */
+  expire(key: string, seconds: number): Promise<void>;
 };
 
 export class MemoryKV implements KV {
+  async expire(): Promise<void> {
+    // tests don't run long enough to care
+  }
   private strings = new Map<string, string>();
   private hashes = new Map<string, Map<string, string>>();
   private zsets = new Map<string, Map<string, number>>();

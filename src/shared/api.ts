@@ -27,6 +27,10 @@ export type TodayResponse = {
   /** where people died today: bucket start x → count */
   graveyard: { x: number; n: number }[];
   stats: { players: number; attempts: number; finishes: number };
+  /** the player just above you on the board (or the slowest finisher if you haven't finished) */
+  rival: Ghost | null;
+  /** logged-in players active in the last couple of minutes */
+  live: number;
 };
 
 export type RunRequest = { day: string; log: InputLog };
@@ -146,6 +150,8 @@ export type SplashResponse = {
   deadliest: { level: number; name: string; deaths: number } | null;
   /** null when logged out */
   me: { streak: number; rank: number | null } | null;
+  /** logged-in players active in the last couple of minutes */
+  live: number;
 };
 
 /** postData of a daily post (community level posts carry `levelId` instead). */

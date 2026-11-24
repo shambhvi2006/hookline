@@ -17,4 +17,5 @@ export const redisKV: KV = {
   zRange: (key, start, stop) => redis.zRange(key, start, stop, { by: 'rank' }),
   zRank: (key, member) => redis.zRank(key, member),
   zCard: (key) => redis.zCard(key),
+  expire: (key, seconds) => redis.expire(key, seconds),
 };

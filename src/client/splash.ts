@@ -75,6 +75,7 @@ if (!level) {
     // at most 4 chips so the card fits short feed heights: yours replaces the player count
     const mine = [s.me && s.me.streak > 1 ? `🔥 ${s.me.streak}-day streak` : '', s.me?.rank ? `you're #${s.me.rank}` : ''].filter(Boolean).join(' · ');
     if (mine) chips.push([mine, 'gold']);
+    else if (s.live > 1) chips.push([`🟢 ${s.live} swinging now`, 'teal']);
     else if (s.players) chips.push([`${s.players} ${s.players === 1 ? 'player' : 'players'} today`, '']);
     box.replaceChildren(
       ...chips.map(([text, cls]) => {

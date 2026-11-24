@@ -81,6 +81,25 @@ const rankOf = async (kv: KV, day: string, user: string): Promise<number | null>
   return r === undefined ? null : r + 1;
 };
 
+// ---------------------------------------------------------------- live players
+
+const minuteOf = (now: Date): number => Math.floor(now.getTime() / 60_000);
+
+/** Marks a player as active this minute (buckets expire on their own). */
+export const markLive = async (kv: KV, user: string | null, now: Date): Promise<void> => {
+  if (!user) return;
+  const key = `live:${minuteOf(now)}`;
+  await kv.hIncrBy(key, user, 1);
+  await kv.expire(key, 300);
+};
+
+/** Distinct players active this minute or the one before. */
+export const liveCount = async (kv: KV, now: Date): Promise<number> => {
+  const m = minuteOf(now);
+  const [a, b] = await Promise.all([kv.hGetAll(`live:${m}`), kv.hGetAll(`live:${m - 1}`)]);
+  return new Set([...Object.keys(a), ...Object.keys(b)]).size;
+};
+
 export const looksFor = async (kv: KV, users: string[]): Promise<(Look | null)[]> => {
   if (users.length === 0) return [];
   const [raw, blocked] = await Promise.all([kv.mGet(users.map(K.look)), kv.mGet(users.map(K.artBlocked))]);
@@ -122,6 +141,7 @@ export const getToday = async (kv: KV, user: string | null, now: Date): Promise<
     if (b) top.push({ username: m.member, rank: i + 1, score: b.score, stars: b.stars, log: b.log, look: topLooks[i] ?? null });
   });
 
+  await markLive(kv, user, now);
   let me: TodayResponse['me'] = { best: null, rank: null, attempts: 0, streak: 0, bestRankEver: null };
   if (user) {
     const [best, rank, attempts, streak, bestRank] = await Promise.all([
@@ -140,8 +160,23 @@ export const getToday = async (kv: KV, user: string | null, now: Date): Promise<
     };
   }
 
+  // your rival: the player just above you, or the slowest finisher if you're not on the board yet
+  let rival: Ghost | null = null;
+  const boardSize = await kv.zCard(K.board(day));
+  const rivalRank = me.rank !== null ? me.rank - 1 : boardSize; // 1-based
+  if (rivalRank >= 1 && rivalRank > TOP_GHOSTS) {
+    const [m] = await kv.zRange(K.board(day), rivalRank - 1, rivalRank - 1);
+    if (m && m.member !== user) {
+      const [b, [look]] = await Promise.all([kv.get(K.best(day, m.member)), looksFor(kv, [m.member])]);
+      const best = parseBest(b);
+      if (best) rival = { username: m.member, rank: rivalRank, score: best.score, stars: best.stars, log: best.log, look: look ?? null };
+    }
+  }
+
   return {
     type: 'today',
+    rival,
+    live: await liveCount(kv, now),
     day,
     worldId: WORLD_ID,
     seed: daily.course.seed,
@@ -177,6 +212,7 @@ export const submitRun = async (kv: KV, user: string, body: unknown, now: Date):
 
   const attempts = await kv.hIncrBy(K.attempts(day), user, 1);
   if (attempts > MAX_ATTEMPTS_PER_DAY) throw new RunRejected('too many attempts today');
+  await markLive(kv, user, now);
 
   const { course } = courseFor(day);
   const r = replayCourse(course, log);

@@ -5,7 +5,7 @@ import type { BestRun, EndlessResponse, EndlessRunResponse, Ghost, LeaderboardRe
 import { ENDLESS_MAX_TICKS, Endless, endlessSeed, metres, runEndless } from '../sim/endless.ts';
 import { isValidLog } from '../sim/replay.ts';
 import type { KV } from './kv.ts';
-import { RunRejected, WORLD_ID, dayOf, looksFor, parseJson, readBoard } from './service.ts';
+import { RunRejected, WORLD_ID, dayOf, looksFor, markLive, parseJson, readBoard } from './service.ts';
 
 export const MAX_ENDLESS_ATTEMPTS = 3000;
 const TOP_GHOSTS = 2;
@@ -69,6 +69,7 @@ export const submitEndlessRun = async (kv: KV, user: string, body: unknown, now:
   if (!isValidLog(log, ENDLESS_MAX_TICKS)) throw new RunRejected('invalid input log');
   const attempts = await kv.hIncrBy(K.attempts(day), user, 1);
   if (attempts > MAX_ENDLESS_ATTEMPTS) throw new RunRejected('too many attempts today');
+  await markLive(kv, user, now);
 
   const r = runEndless(cityFor(day), log);
   const m = metres(r.maxX);
