@@ -135,5 +135,5 @@ export const recordRun = (today: string, finished: boolean): void => {
   write('hookline:progress', s);
 };
 
-export const hasSeenHowTo = (): boolean => read('hookline:howto') === true;
-export const markHowToSeen = (): void => write('hookline:howto', true);
+export const hasSeenHowTo = (): boolean => read('hookline:practice:v1') === true;
+export const markHowToSeen = (): void => write('hookline:practice:v1', true);
