@@ -103,7 +103,7 @@ src/
 - `Endless` builds 2000-px zones in order: lay out hooks (2 zones ahead) → extend the par line with `solveFrom` (1 zone ahead) → skyline/hazards around it → verify the par replays exactly (removes any piece it hits). Difficulty ramps to zone 7 (`zoneClearance`), then clearance shrinks slowly.
 - Par hand-off between zones happens only right after a release that the solver followed with another grab (otherwise it can hand over a doomed long jump). If a zone can't be solved, the unused hooks beyond the last hand-off are laid out again, easier (`relayout`).
 - The course object grows in place (arrays only appended; indices stay valid). Anything appended is ≥ 1 zone ahead of the player, so client and server see the same city at every tick. Courses can set `maxTicks` (endless: 15 min).
-- Client streams: one heavy job per frame (a zone or a 1024-px chunk); chunks 0–2 stay baked for instant restarts, far ones are destroyed with their textures.
+- Client streams: one heavy job per frame (a zone or a 1024-px chunk); chunks 0–2 stay baked for instant restarts, far ones are destroyed with their textures. Chunks are baked with `bake()` (a WebGL DynamicTexture, not generateTexture's CPU canvas + upload), and endless chunks are baked in a `setTimeout(0)` task right after the frame: inside the game loop a bake stalled 40–60 ms, outside it takes 1–5 ms.
 - `daily courses are unchanged` test pins fingerprints of the daily generator output: any change to solver/step that alters dailies fails it.
 
 ## Daily post, feed card, reports (Nov 23)

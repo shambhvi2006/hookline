@@ -143,6 +143,23 @@ const getEndless = (day: string): Endless => {
 const ENDLESS_NIGHT_ZONES = 7; // fully night by this zone
 const KEEP_CHUNKS = 3; // endless: chunks near the start stay baked (instant restarts)
 
+/**
+ * Turns a Graphics into a texture. With WebGL it draws straight into a GPU texture
+ * (generateTexture draws on a CPU canvas and uploads it, which stalls a frame for 40+ ms
+ * on a 1024×1400 chunk). Falls back to generateTexture on the canvas renderer.
+ */
+const bake = (scene: Phaser.Scene, g: Phaser.GameObjects.Graphics, key: string, w: number, h: number): void => {
+  if (scene.game.renderer.type === Phaser.WEBGL) {
+    const dt = scene.textures.addDynamicTexture(key, w, h);
+    if (dt) {
+      dt.draw(g, 0, 0);
+      dt.render();
+      return;
+    }
+  }
+  g.generateTexture(key, w, h);
+};
+
 // The daily course is the same for the whole session: build it once.
 let dailyCache: { day: string; daily: DailyCourse } | null = null;
 const getDaily = (day: string): DailyCourse => {
@@ -252,6 +269,8 @@ export class Play extends Phaser.Scene {
   private searchAt = -9999;
   private endless: Endless | null = null;
   private chunkMap = new Map<number, Phaser.GameObjects.Image>();
+  /** endless: the chunk to bake at the start of the next game step (see bakeQueued) */
+  private queuedChunk = -1;
   private chunkWorld = '';
   private decor: (bi: number) => { lit: number; kind: number; at: number } = () => ({ lit: 0, kind: 0, at: 0 });
   private passedBest = false;
@@ -458,7 +477,9 @@ export class Play extends Phaser.Scene {
 
     this.setupInput();
     this.scale.on('resize', this.onResize, this);
+    this.queuedChunk = -1;
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => {
+      this.queuedChunk = -1;
       setWind(0);
       if (this.endless) for (const [i, img] of [...this.chunkMap]) if (i >= KEEP_CHUNKS) this.dropChunk(i, img);
       this.scale.off('resize', this.onResize, this);
@@ -1292,7 +1313,7 @@ export class Play extends Phaser.Scene {
             if (R() < sp.lit) g.fillStyle(sp.win, 0.5 + R() * 0.5).fillRect(wx, wy, 4, 6);
         x += bw + 2 + R() * 10;
       }
-      g.generateTexture(key, LAYER_W, sp.h);
+      bake(this, g, key, LAYER_W, sp.h);
       g.destroy();
       const sprite = this.add.tileSprite(0, 0, vw(this), sp.h, key).setOrigin(0, 1);
       this.layers.push({ sprite, factor: sp.factor, h: sp.h, anchor: sp.anchor });
@@ -1373,16 +1394,26 @@ export class Play extends Phaser.Scene {
       e.next();
       busy = true;
     }
-    for (let i = Math.max(0, first); i <= last && !busy; i++) {
+    for (let i = Math.max(0, first); i <= last && !busy && this.queuedChunk < 0; i++) {
       if (this.chunkMap.has(i)) continue;
       if (this.chunkX(i) + CHUNK_W + 120 > e.readyX) break; // the city is not final that far yet
-      this.ensureChunk(i);
+      // Baking a chunk inside the game loop stalls the renderer (40-60 ms on a laptop);
+      // in its own task between frames it takes 1-5 ms. So do it right after this frame.
+      this.queuedChunk = i;
+      setTimeout(() => this.bakeQueued(), 0);
       break;
     }
     for (const [i, img] of this.chunkMap) {
       if (i < KEEP_CHUNKS || (i >= first - 1 && i <= last + 1)) continue;
       this.dropChunk(i, img);
     }
+  }
+
+  private bakeQueued(): void {
+    const i = this.queuedChunk;
+    if (i < 0 || !this.live || !this.sys.isActive()) return;
+    this.queuedChunk = -1;
+    this.ensureChunk(i);
   }
 
   private dropChunk(i: number, img: Phaser.GameObjects.Image): void {
@@ -1511,7 +1542,7 @@ export class Play extends Phaser.Scene {
       }
     }
 
-    g.generateTexture(key, CHUNK_W, CHUNK_H);
+    bake(this, g, key, CHUNK_W, CHUNK_H);
     g.destroy();
   }
 
