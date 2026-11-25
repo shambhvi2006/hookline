@@ -1,6 +1,6 @@
 import * as Phaser from 'phaser';
 import { lp, uiCamera, vh, vw } from '../game/view';
-import { LEVELS_PER_MODE, MODE_IDS, MODE_INFO, SKY_SHAPES, SHAPES, levelUnlocked, modeUnlocked, samplePolyline } from '../../shared/sim';
+import { LEVELS_PER_MODE, MODE_IDS, MODE_INFO, levelUnlocked, modeUnlocked } from '../../shared/sim';
 import type { ModeId } from '../../shared/sim';
 import { loadStars, packStars, totalStars } from '../game/stars';
 import { FONT, THEME } from '../game/theme';
@@ -85,17 +85,18 @@ export class Modes extends Phaser.Scene {
         .setLineSpacing(3)
         .setPosition(x0, 60);
       const top = 126;
-      const ch = Math.max(96, Math.min(130, (h - top - 80 - 30) / 4));
+      const ch = Math.max(64, Math.min(110, (h - top - 80 - 6 * 8) / MODE_IDS.length));
       MODE_IDS.forEach((id, i) => {
         const info = MODE_INFO[id];
-        const y = top + i * (ch + 10);
+        const y = top + i * (ch + 8);
         const open = modeUnlocked(id, total);
         const got = packStars(id, LEVELS_PER_MODE).reduce((a, b) => a + b, 0);
-        T(19, open ? THEME.hud : THEME.hudMuted, '800').setText(info.name).setPosition(x0 + 84, y + 14);
-        T(12, THEME.hudMuted, '600').setText(info.blurb).setWordWrapWidth(cw - 100).setPosition(x0 + 84, y + 40);
+        T(17, open ? THEME.hud : THEME.hudMuted, '800').setText(info.name).setPosition(x0 + 80, y + 10);
         T(13, open ? hex(info.color) : THEME.hudMuted, '800')
-          .setText(open ? `★ ${got} / ${LEVELS_PER_MODE * 3}` : `🔒 needs ★ ${info.unlock}  (you have ${total})`)
-          .setPosition(x0 + 84, y + ch - 28);
+          .setText(open ? `★ ${got}/${LEVELS_PER_MODE * 3}` : `🔒 ★ ${info.unlock}`)
+          .setOrigin(1, 0)
+          .setPosition(x0 + cw - 12, y + 12);
+        T(12, THEME.hudMuted, '600').setText(info.blurb).setWordWrapWidth(cw - 96).setLineSpacing(1).setPosition(x0 + 80, y + 34);
         this.boxes.push({
           box: { x: x0, y, w: cw, h: ch },
           act: () => {
@@ -160,14 +161,14 @@ export class Modes extends Phaser.Scene {
     const x0 = (w - cw) / 2;
     if (!this.pack) {
       const top = 126;
-      const ch = Math.max(96, Math.min(130, (h - top - 80 - 30) / 4));
+      const ch = Math.max(64, Math.min(110, (h - top - 80 - 6 * 8) / MODE_IDS.length));
       MODE_IDS.forEach((id, i) => {
         const info = MODE_INFO[id];
-        const y = top + i * (ch + 10);
+        const y = top + i * (ch + 8);
         const open = modeUnlocked(id, total);
         g.fillStyle(open ? 0x1a2050 : 0x12153a, 1).fillRoundedRect(x0, y, cw, ch, 16);
         if (open) g.lineStyle(2, info.color, 0.6).strokeRoundedRect(x0, y, cw, ch, 16);
-        this.drawPackIcon(g, id, x0 + 40, y + ch / 2, t, open ? 1 : 0.35);
+        this.drawPackIcon(g, id, x0 + 38, y + ch / 2, t, open ? 1 : 0.35, Math.min(28, ch / 2 - 6) / 28);
       });
     } else {
       const id = this.pack;
@@ -186,29 +187,27 @@ export class Modes extends Phaser.Scene {
         g.fillStyle(open ? 0x1a2050 : 0x12153a, 1).fillRoundedRect(x, y, bw, bh, 14);
         if (full) g.lineStyle(2, 0xffd84a, 0.9).strokeRoundedRect(x, y, bw, bh, 14);
         else if (open) g.lineStyle(2, info.color, 0.5).strokeRoundedRect(x, y, bw, bh, 14);
-        // Skywriter shows the shape you'll paint
-        if (id === 'skywriter' && open) {
-          const shape = SHAPES[SKY_SHAPES[i % SKY_SHAPES.length]!]!;
-          const s = Math.min(bw, bh) * 0.16;
-          for (const q of samplePolyline(shape, 18)) g.fillStyle(info.color, 0.8).fillCircle(x + bw / 2 + q.x * s, y + bh / 2 + 2 + q.y * s, 1.6);
-        }
       }
     }
     const shown = time - this.toastAt < 1800;
     this.toast.setVisible(shown).setPosition(w / 2, h - 100);
   }
 
-  private drawPackIcon(g: Phaser.GameObjects.Graphics, id: ModeId, x: number, y: number, t: number, a: number): void {
+  private drawPackIcon(g: Phaser.GameObjects.Graphics, id: ModeId, x: number, y: number, t: number, a: number, k = 1): void {
+    const info = MODE_INFO[id];
+    g.save();
+    g.translateCanvas(x, y);
+    g.scaleCanvas(k, k);
+    this.drawPackIconAt(g, id, 0, 0, t, a);
+    g.restore();
+    void info;
+  }
+
+  private drawPackIconAt(g: Phaser.GameObjects.Graphics, id: ModeId, x: number, y: number, t: number, a: number): void {
     const info = MODE_INFO[id];
     g.fillStyle(info.color, 0.18 * a).fillCircle(x, y, 28);
     g.lineStyle(2, info.color, a).strokeCircle(x, y, 28);
     switch (id) {
-      case 'skywriter': {
-        const pts = samplePolyline(SHAPES.heart!, 22);
-        const n = Math.floor(((t * 0.8) % 1) * pts.length) + 1;
-        pts.slice(0, n).forEach((q) => g.fillStyle(info.color, a).fillCircle(x + q.x * 15, y + q.y * 15, 2.2));
-        break;
-      }
       case 'flood': {
         const lvl = y + 10 - ((t * 0.5) % 1) * 20;
         g.fillStyle(0x1f6fd1, 0.7 * a).fillRect(x - 20, lvl, 40, y + 20 - lvl);
@@ -217,6 +216,28 @@ export class Modes extends Phaser.Scene {
       }
       case 'colour':
         [0, 1, 2].forEach((c) => drawColorShape(g, c, x - 13 + c * 13, y + Math.sin(t * 3 + c) * 4, 5, a));
+        break;
+      case 'spikes':
+        for (let k = -1; k <= 1; k++) g.fillStyle(info.color, a).fillTriangle(x + k * 11 - 5, y + 10, x + k * 11 + 5, y + 10, x + k * 11, y - 4 - (k === 0 ? Math.abs(Math.sin(t * 3)) * 6 : 0));
+        g.fillStyle(info.color, a * 0.6).fillTriangle(x - 4, y - 20, x + 4, y - 20, x, y - 10);
+        break;
+      case 'moon': {
+        g.fillStyle(info.color, a).fillCircle(x - 3, y, 13);
+        g.fillStyle(0x1a2050, 1).fillCircle(x + 3, y - 4, 11);
+        const f = (t * 0.7) % 1;
+        g.fillStyle(0xffffff, a).fillCircle(x - 16 + f * 32, y + 14 - Math.sin(f * Math.PI) * 26, 3);
+        break;
+      }
+      case 'gusts':
+        for (let k = 0; k < 3; k++) {
+          const sx = ((t * 40 + k * 17) % 34) - 17;
+          g.lineStyle(2.5, info.color, a * (0.5 + k * 0.2)).lineBetween(x + sx - 8, y - 10 + k * 10, x + sx + 8, y - 10 + k * 10);
+        }
+        break;
+      case 'dark':
+        g.fillStyle(0x05060f, a).fillCircle(x, y, 22);
+        g.fillStyle(0x2fe0b0, (0.5 + 0.5 * Math.sin(t * 3)) * a).fillCircle(x, y, 5);
+        g.lineStyle(1.5, 0x2fe0b0, a * 0.5).strokeCircle(x, y, 10);
         break;
       case 'crane': {
         const dx = Math.sin(t * 2) * 10;

@@ -23,5 +23,5 @@ export { BOSS_NAMES, bossFeature, bossName, bossTwist, weekEndsIn, weekOf, weekl
 export { COLOR_COUNT, SECTION_INFO, SHAPES, samplePolyline } from './features.ts';
 export type { SectionKind } from './features.ts';
 export { GATE_W, PAINT_RADIUS, CAT_RADIUS, floodLevel } from './step.ts';
-export { DAILY_STARS, LEVELS_PER_MODE, MODE_IDS, MODE_INFO, SKY_SHAPES, isModeId, levelUnlocked, modeLevel, modeUnlocked, starsFor } from './modes.ts';
+export { DAILY_STARS, LEVELS_PER_MODE, MODE_IDS, MODE_INFO, isModeId, levelUnlocked, modeLevel, modeUnlocked, starsFor } from './modes.ts';
 export type { ModeId, ModeLevel } from './modes.ts';

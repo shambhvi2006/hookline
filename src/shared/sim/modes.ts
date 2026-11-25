@@ -8,21 +8,22 @@ import { BOSS_CLEARANCE, generateCourse } from './generator.ts';
 import type { GenOptions } from './generator.ts';
 import { hashString } from './math.ts';
 import { replayCourse } from './replay.ts';
-import type { RunResult } from './types.ts';
+import type { RunResult, Twist } from './types.ts';
 
-export const MODE_IDS = ['skywriter', 'flood', 'colour', 'crane'] as const;
+export const MODE_IDS = ['flood', 'spikes', 'colour', 'moon', 'crane', 'gusts', 'dark'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
 export const LEVELS_PER_MODE = 12;
 
 export const MODE_INFO: Record<ModeId, { name: string; icon: string; color: number; blurb: string; unlock: number; goal: 'paint' | 'cats' | 'time' }> = {
-  skywriter: { name: 'Skywriter', icon: '✎', color: 0xff6ec7, blurb: 'Your swing paints the sky. Trace the shape.', unlock: 0, goal: 'paint' },
-  flood: { name: 'Flood', icon: '≈', color: 0x1fb6ff, blurb: 'The water is rising. Save the cats on the way.', unlock: 3, goal: 'cats' },
-  colour: { name: 'Colour Rush', icon: '◐', color: 0xffd84a, blurb: 'Grab coloured hooks to match every gate.', unlock: 8, goal: 'time' },
-  crane: { name: 'Crane Chaos', icon: '⇄', color: 0x9be564, blurb: 'Every hook is on a moving crane.', unlock: 15, goal: 'time' },
+  flood: { name: 'Flood', icon: '≈', color: 0x1fb6ff, blurb: 'The water is rising. Save the cats on the way.', unlock: 0, goal: 'cats' },
+  spikes: { name: 'Spike Alley', icon: '▲', color: 0xff5a5f, blurb: 'Spiked roofs below, spikes hanging above. Thread the gap.', unlock: 3, goal: 'time' },
+  colour: { name: 'Colour Rush', icon: '◐', color: 0xffd84a, blurb: 'Grab coloured hooks to match every gate.', unlock: 6, goal: 'time' },
+  moon: { name: 'Moon Swing', icon: '☾', color: 0xb98cff, blurb: 'Low gravity: huge floaty arcs, long hang time.', unlock: 10, goal: 'time' },
+  crane: { name: 'Crane Chaos', icon: '⇄', color: 0x9be564, blurb: 'Every hook is on a moving crane.', unlock: 14, goal: 'time' },
+  gusts: { name: 'Gusty Heights', icon: '≋', color: 0x9fd8ff, blurb: 'Wind zones shove you up, down and backwards.', unlock: 18, goal: 'time' },
+  dark: { name: 'Lights Out', icon: '◉', color: 0xffa94d, blurb: 'The city is dark. Only the hooks glow.', unlock: 22, goal: 'time' },
 };
 
-/** Skywriter shapes, one per level. */
-export const SKY_SHAPES = ['heart', 'star', 'smile', 'diamond', 'wave', 'lightning', 'house', 'crown', 'moon', 'arrow', 'cat', 'zigzag'] as const;
 
 export const isModeId = (v: unknown): v is ModeId => typeof v === 'string' && (MODE_IDS as readonly string[]).includes(v);
 
@@ -40,18 +41,27 @@ export type ModeLevel = DailyCourse & {
 const EASY = [190, 170, 155, 145, 135, 125] as const;
 const lerp = (a: number, b: number, t: number): number => a + (b - a) * t;
 
+const twistFor = (mode: ModeId): Twist => (mode === 'moon' ? 'low-gravity' : mode === 'dark' ? 'blackout' : 'calm');
+
 const optionsFor = (mode: ModeId, i: number): GenOptions => {
   const end = 2400 + i * 150;
   const base: GenOptions = { end, from: 0.12, to: 0.97, stars: 0, drops: i >= 6 };
   switch (mode) {
-    case 'skywriter':
-      return { ...base, feature: 'rooftops', shape: SKY_SHAPES[i % SKY_SHAPES.length]! };
     case 'flood':
       return { ...base, feature: 'flood', cats: 3 + Math.floor(i / 3) };
     case 'colour':
       return { ...base, feature: 'gates' };
     case 'crane':
       return { ...base, feature: 'cranes' };
+    case 'spikes':
+      return { ...base, feature: 'spikes' };
+    case 'gusts':
+      return { ...base, feature: 'gusts' };
+    case 'moon':
+      return { ...base, stars: 3 };
+    case 'dark':
+      // a few stars to find in the dark (each −0.5 s)
+      return { ...base, stars: 3, feature: i >= 6 ? 'cranes' : 'rooftops' };
   }
 };
 
@@ -70,13 +80,12 @@ export const modeLevel = (mode: ModeId, index: number, worldId = 'neon-night'): 
   let best: { gen: NonNullable<ReturnType<typeof generateCourse>>; rate: number; noisy: ReturnType<typeof noisyStats>; k: number; par: RunResult } | null = null;
   let bestDist = Infinity;
   for (let k = 0; k < 30; k++) {
-    const gen = generateCourse(hashString(`mode|${mode}|${index}|${worldId}#${k}`), worldId, 'calm', gaps, opts);
+    const gen = generateCourse(hashString(`mode|${mode}|${index}|${worldId}#${k}`), worldId, twistFor(mode), gaps, opts);
     if (!gen) continue;
     const par = replayCourse(gen.course, gen.parLog);
     if (!par.finished || par.ticks !== gen.parTicks) continue;
     if (mode === 'colour' && (gen.course.gates?.length ?? 0) < 2) continue;
     if (mode === 'flood' && !(gen.course.floods?.length ?? 0)) continue;
-    if (mode === 'skywriter' && par.paints < 6) continue;
     const noisy = noisyStats(gen.course, 40);
     const rate = noisy.finishRate;
     const dist = rate < lo ? lo - rate : rate > hi ? rate - hi : 0;

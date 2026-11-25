@@ -12,7 +12,9 @@ void test('every mode level generates, is solvable and three stars are possible'
       assert.equal(starsFor(lv, r), 3, `${mode} ${i}`);
       if (mode === 'colour') assert.ok((lv.course.gates?.length ?? 0) >= 2);
       if (mode === 'flood') assert.ok((lv.course.floods?.length ?? 0) >= 1 && lv.total >= 2);
-      if (mode === 'skywriter') assert.ok(lv.total > 20 && lv.three >= 6);
+      if (mode === 'moon') assert.equal(lv.course.twist, 'low-gravity');
+      if (mode === 'dark') assert.equal(lv.course.twist, 'blackout');
+      if (mode === 'gusts') assert.ok(lv.course.winds.length >= 3);
     }
   }
 });
@@ -29,10 +31,11 @@ void test('stars: finish, then the two- and three-star targets', () => {
   assert.equal(starsFor(time, { finished: true, ticks: 2400, paints: 0, cats: 0 }), 1);
   assert.equal(starsFor(time, { finished: true, ticks: 1900, paints: 0, cats: 0 }), 2);
   assert.equal(starsFor(time, { finished: true, ticks: 1500, paints: 0, cats: 0 }), 3);
-  const paint = { mode: 'skywriter' as const, two: 6, three: 10 };
-  assert.equal(starsFor(paint, { finished: true, ticks: 0, paints: 7, cats: 0 }), 2);
-  assert.equal(starsFor(paint, { finished: true, ticks: 0, paints: 12, cats: 0 }), 3);
-  assert.ok(modeUnlocked('skywriter', 0));
-  assert.ok(!modeUnlocked('crane', 14) && modeUnlocked('crane', 15));
+  const cats = { mode: 'flood' as const, two: 2, three: 4 };
+  assert.equal(starsFor(cats, { finished: true, ticks: 0, paints: 0, cats: 3 }), 2);
+  assert.equal(starsFor(cats, { finished: true, ticks: 0, paints: 0, cats: 4 }), 3);
+  assert.ok(modeUnlocked('flood', 0));
+  assert.ok(!modeUnlocked('dark', 21) && modeUnlocked('dark', 22));
+  assert.ok(!modeUnlocked('crane', 13) && modeUnlocked('crane', 14));
   assert.ok(levelUnlocked([], 0) && !levelUnlocked([0], 1) && levelUnlocked([2], 1));
 });
