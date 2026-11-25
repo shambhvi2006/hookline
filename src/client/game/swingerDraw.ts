@@ -50,6 +50,17 @@ export type Pose = {
   t: number;
 };
 
+/** Where the parts of each body shape sit (local units, y down, origin = hitbox centre). */
+type Geo = { headY: number; headR: number; hipY: number; leg: number; shoulderY: number; legW: number; armW: number };
+const GEO: Record<Look['body'], Geo> = {
+  round: { headY: -11, headR: 8, hipY: 7, leg: 7, shoulderY: -2, legW: 3.4, armW: 3 },
+  tall: { headY: -15, headR: 6.6, hipY: 9, leg: 11, shoulderY: -4, legW: 2.8, armW: 2.6 },
+  small: { headY: -7.5, headR: 9.6, hipY: 8, leg: 5, shoulderY: 2, legW: 3.2, armW: 2.8 },
+  robot: { headY: -12.5, headR: 7, hipY: 8, leg: 7, shoulderY: -3, legW: 4.4, armW: 3.8 },
+  caped: { headY: -12, headR: 7.4, hipY: 8, leg: 8, shoulderY: -3, legW: 3, armW: 2.8 },
+  blob: { headY: -7, headR: 8, hipY: 9, leg: 0, shoulderY: 0, legW: 0, armW: 2.6 },
+};
+
 /**
  * Draws a swinger centred on (x, y) (the hitbox centre). Local units: the figure is about
  * 30 units tall at scale 1. Cosmetic only.
@@ -58,10 +69,9 @@ export const drawSwinger = (g: G, look: Look, x: number, y: number, pose: Pose, 
   const P = col(look.primary);
   const S = col(look.secondary);
   const H = col(look.hair);
-  const small = look.body === 'small';
-  const tall = look.body === 'tall';
-  const headY = small ? -9 : tall ? -12 : -10;
-  const headR = small ? 7.5 : 6.5;
+  const geo = GEO[look.body] ?? GEO.round;
+  const { headY, headR, hipY } = geo;
+  const body = look.body;
 
   g.save();
   g.translateCanvas(x, y);
@@ -74,52 +84,126 @@ export const drawSwinger = (g: G, look: Look, x: number, y: number, pose: Pose, 
     return;
   }
 
-  // legs (trail behind when flying, dangle when holding)
   const kick = Math.sin(pose.t * 9) * 1.5;
-  g.lineStyle(3.2, S, alpha);
-  const hipY = tall ? 8 : 6;
-  if (pose.holding) {
-    g.lineBetween(-2, hipY, -3 + kick * 0.4, hipY + 8);
-    g.lineBetween(2, hipY, 3 - kick * 0.4, hipY + 8);
-  } else {
-    g.lineBetween(-2, hipY, -8, hipY + 6 + kick);
-    g.lineBetween(2, hipY, -5, hipY + 8 - kick);
+  // cape flies behind everything
+  if (body === 'caped') {
+    const flap = Math.sin(pose.t * 8) * 2;
+    const reach = pose.holding ? 4 : 10;
+    g.fillStyle(S, alpha);
+    fillPoly(g, [
+      { x: -5, y: -5 },
+      { x: 5, y: -5 },
+      { x: 2 - reach * 0.3, y: 12 + flap },
+      { x: -6 - reach, y: 14 - flap },
+      { x: -9 - reach * 0.6, y: 6 + flap * 0.5 },
+    ]);
+  }
+
+  // legs (trail behind when flying, dangle when holding)
+  if (geo.leg > 0) {
+    g.lineStyle(geo.legW, S, alpha);
+    const L = geo.leg;
+    if (pose.holding) {
+      g.lineBetween(-2.2, hipY, -3 + kick * 0.4, hipY + L);
+      g.lineBetween(2.2, hipY, 3 - kick * 0.4, hipY + L);
+    } else {
+      g.lineBetween(-2.2, hipY, -2.2 - L * 0.8, hipY + L * 0.75 + kick);
+      g.lineBetween(2.2, hipY, -1 - L * 0.7, hipY + L - kick);
+    }
+    if (body === 'robot') {
+      // boots
+      g.fillStyle(S, alpha);
+      const fx = pose.holding ? 0 : -L * 0.75;
+      g.fillRoundedRect(-5.5 + fx * 0.9, hipY + L - 1.5, 5, 3.4, 1).fillRoundedRect(1 + fx * 0.85, hipY + L - 1.5, 5, 3.4, 1);
+    }
   }
 
   // back arm
-  g.lineStyle(3, P, alpha);
-  if (pose.holding) g.lineBetween(-3, -3, -1, headY - 10);
-  else g.lineBetween(-3, -2, -10, -6);
+  const sy = geo.shoulderY;
+  g.lineStyle(geo.armW, P, alpha);
+  if (pose.holding) g.lineBetween(-3, sy, -1, headY - headR - 3);
+  else g.lineBetween(-3, sy + 1, -10, sy - 3);
 
   // torso
   g.fillStyle(P, alpha);
-  if (tall) g.fillRoundedRect(-5.5, -6, 11, 16, 5);
-  else if (small) g.fillEllipse(0, 2, 11, 11);
-  else g.fillEllipse(0, 1.5, 14, 14);
-  drawPattern(g, look.pattern, S, alpha, tall, small);
+  switch (body) {
+    case 'tall':
+      g.fillRoundedRect(-5, -7, 10, 17, 4.5);
+      g.fillRect(-1.6, headY + headR - 1, 3.2, 4); // neck
+      break;
+    case 'small':
+      g.fillEllipse(0, 4, 11, 10);
+      break;
+    case 'robot':
+      g.fillRoundedRect(-8, -6, 16, 15, 2.5);
+      g.fillStyle(0xffffff, alpha * 0.18).fillRect(-8, -6, 16, 2.2);
+      g.fillStyle(P, alpha).fillRect(-2, headY + 6, 4, 3); // neck bolt
+      break;
+    case 'caped':
+      g.fillRoundedRect(-6, -6, 12, 15, 5);
+      break;
+    case 'blob': {
+      // one soft bean: head and body together, wavy hem
+      g.fillEllipse(0, -4, 21, 24);
+      const hem: Pt[] = [{ x: -10.5, y: -2 }];
+      for (let k = 0; k <= 6; k++) hem.push({ x: -10.5 + k * 3.5, y: 9 + (k % 2 ? 2.6 : 0) + Math.sin(pose.t * 6 + k) * 0.8 });
+      hem.push({ x: 10.5, y: -2 });
+      fillPoly(g, hem);
+      break;
+    }
+    default:
+      g.fillEllipse(0, 1.5, 15, 15);
+  }
+  drawPattern(g, look.pattern, S, alpha, body);
 
-  // front arm
-  g.lineStyle(3, P, alpha);
-  if (pose.holding) g.lineBetween(3, -3, 1, headY - 10);
-  else g.lineBetween(3, -2, 10, -8);
+  // front arm (+ hand)
+  g.lineStyle(geo.armW, P, alpha);
+  if (pose.holding) g.lineBetween(3, sy, 1, headY - headR - 3);
+  else g.lineBetween(3, sy + 1, 10, sy - 5);
   g.fillStyle(S, alpha);
-  if (pose.holding) g.fillCircle(0, headY - 10.5, 2.2);
+  if (pose.holding) g.fillCircle(0, headY - headR - 3.5, 2.3);
 
   // head
   const skin = SKIN_TONES[look.skin] ?? SKIN_TONES[0];
-  const openFace = look.face === 'open-face';
+  const helmet = look.face === 'helmet';
   drawHeadwearBack(g, look.headwear, H, alpha, headY, headR, pose.t);
-  g.fillStyle(openFace ? skin : P, alpha).fillCircle(0, headY, headR);
-  drawFace(g, look.face, alpha, headY, headR, S);
-  drawHeadwearFront(g, look.headwear, H, alpha, headY, headR, pose.t);
+  if (body === 'robot') {
+    g.fillStyle(helmet ? P : skin, alpha).fillRoundedRect(-headR - 0.5, headY - headR, headR * 2 + 1, headR * 2 - 0.5, 3);
+    g.fillStyle(S, alpha).fillRect(-headR - 2, headY - 2, 2, 4).fillRect(headR + 0.5, headY - 2, 2, 4); // ear bolts
+  } else if (body !== 'blob') g.fillStyle(helmet ? P : skin, alpha).fillCircle(0, headY, headR);
+  drawFace(g, look.face, alpha, headY, headR, S, P, body === 'blob');
+  drawHeadwearFront(g, look.headwear, H, alpha, headY - (body === 'blob' ? 3 : 0), body === 'blob' ? headR + 2 : headR, pose.t);
 
   g.restore();
 };
 
-const drawPattern = (g: G, pattern: Look['pattern'], c: number, a: number, tall: boolean, small: boolean): void => {
-  const w = tall ? 10 : small ? 9 : 12;
-  const top = tall ? -5 : -4;
-  const bot = tall ? 9 : small ? 7 : 7;
+/** Just the head (for close-up tiles in the creator), centred on (x, y). */
+export const drawHead = (g: G, look: Look, x: number, y: number, scale: number): void => {
+  const geo = GEO[look.body] ?? GEO.round;
+  const k = 7.6 / geo.headR; // same size head whatever the body
+  g.save();
+  g.translateCanvas(x, y);
+  g.scaleCanvas(scale * k, scale * k);
+  g.translateCanvas(0, -geo.headY);
+  const H = col(look.hair);
+  const skin = SKIN_TONES[look.skin] ?? SKIN_TONES[0];
+  const helmet = look.face === 'helmet';
+  const { headY, headR } = geo;
+  const blob = look.body === 'blob';
+  drawHeadwearBack(g, look.headwear, H, 1, headY, headR, 0);
+  if (look.body === 'robot') g.fillStyle(helmet ? col(look.primary) : skin, 1).fillRoundedRect(-headR - 0.5, headY - headR, headR * 2 + 1, headR * 2 - 0.5, 3);
+  else g.fillStyle(blob ? col(look.primary) : helmet ? col(look.primary) : skin, 1).fillCircle(0, headY, blob ? headR + 2 : headR);
+  drawFace(g, look.face, 1, headY, headR, col(look.secondary), col(look.primary), blob);
+  drawHeadwearFront(g, look.headwear, H, 1, headY - (blob ? 3 : 0), blob ? headR + 2 : headR, 0);
+  g.restore();
+};
+
+const drawPattern = (g: G, pattern: Look['pattern'], c: number, a: number, body: Look['body']): void => {
+  const tall = body === 'tall';
+  const small = body === 'small';
+  const w = body === 'robot' ? 14 : body === 'blob' ? 14 : tall ? 9 : small ? 9 : body === 'caped' ? 11 : 12;
+  const top = body === 'blob' ? 1 : tall ? -6 : small ? -1 : -4;
+  const bot = body === 'blob' ? 9 : tall ? 9 : small ? 8 : 7;
   g.fillStyle(c, a);
   g.lineStyle(1.6, c, a);
   switch (pattern) {
@@ -130,14 +214,14 @@ const drawPattern = (g: G, pattern: Look['pattern'], c: number, a: number, tall:
       for (let y = top + 2; y < bot - 1; y += 4) g.fillRect(-w / 2 + 0.5, y, w - 1, 1.8);
       break;
     case 'dots':
-      g.fillCircle(-2.5, top + 4, 1.4).fillCircle(2.5, top + 6, 1.4).fillCircle(-1, top + 9, 1.4);
+      g.fillCircle(-2.5, top + 3, 1.5).fillCircle(2.5, top + 5.5, 1.5).fillCircle(-1, top + 8.5, 1.5);
       break;
     case 'stars':
-      star(g, 0, top + 6, 3.4);
+      star(g, 0, top + 5.5, 3.6);
       break;
     case 'waves':
       for (let k = 0; k < 2; k++) {
-        const y = top + 4 + k * 4;
+        const y = top + 3.5 + k * 4;
         g.beginPath();
         g.moveTo(-w / 2 + 1, y);
         for (let x = -w / 2 + 1; x <= w / 2 - 1; x += 1.5) g.lineTo(x, y + Math.sin(x * 1.3) * 1.1);
@@ -145,12 +229,12 @@ const drawPattern = (g: G, pattern: Look['pattern'], c: number, a: number, tall:
       }
       break;
     case 'lightning':
-      g.fillTriangle(1, top + 1, -3, top + 7, 0.5, top + 7);
-      g.fillTriangle(-0.5, top + 6, 3, top + 6, -1, top + 12);
+      g.fillTriangle(1, top + 0.5, -3, top + 6.5, 0.5, top + 6.5);
+      g.fillTriangle(-0.5, top + 5.5, 3, top + 5.5, -1, top + 11.5);
       break;
     case 'circuit':
-      g.lineBetween(-3, top + 3, -3, top + 8).lineBetween(-3, top + 8, 2, top + 8).lineBetween(2, top + 8, 2, top + 11);
-      g.fillCircle(-3, top + 3, 1.3).fillCircle(2, top + 11, 1.3).fillCircle(3, top + 4, 1.3);
+      g.lineBetween(-3, top + 2, -3, top + 7).lineBetween(-3, top + 7, 2, top + 7).lineBetween(2, top + 7, 2, top + 10);
+      g.fillCircle(-3, top + 2, 1.3).fillCircle(2, top + 10, 1.3).fillCircle(3, top + 3, 1.3);
       break;
     case 'flames':
       for (let k = -1; k <= 1; k++) g.fillTriangle(k * 3.6 - 2, bot - 1, k * 3.6 + 2, bot - 1, k * 3.6, bot - 7 + Math.abs(k) * 1.5);
@@ -168,32 +252,83 @@ const star = (g: G, cx: number, cy: number, r: number): void => {
   fillPoly(g, pts);
 };
 
-const drawFace = (g: G, face: Look['face'], a: number, hy: number, hr: number, accent: number): void => {
-  const ex = 2.6;
-  const ey = hy - 0.5;
-  const fx = 1.3; // eyes shifted toward facing direction
+const arcLine = (g: G, cx: number, cy: number, r: number, from: number, to: number, width: number, color: number, a: number): void => {
+  g.lineStyle(width, color, a);
+  g.beginPath();
+  g.arc(cx, cy, r, from, to, false);
+  g.strokePath();
+};
+
+/** Faces are drawn big and bold: they have to read at 30 px tall. */
+const drawFace = (g: G, face: Look['face'], a: number, hy: number, hr: number, accent: number, suit: number, blob: boolean): void => {
+  const k = hr / 7; // everything scales with the head
+  const fx = 1.4 * k; // features lean toward the facing direction
+  const ex = 2.8 * k;
+  const ey = hy - 0.6 * k;
+  const my = hy + 3 * k; // mouth line
   switch (face) {
     case 'round-eyes':
-      g.fillStyle(WHITE, a).fillEllipse(fx - ex, ey, 3.4, 4).fillEllipse(fx + ex, ey, 3.4, 4);
-      g.fillStyle(INK, a).fillCircle(fx - ex + 0.6, ey + 0.4, 0.9).fillCircle(fx + ex + 0.6, ey + 0.4, 0.9);
+      g.fillStyle(WHITE, a).fillEllipse(fx - ex, ey, 3.8 * k, 4.6 * k).fillEllipse(fx + ex, ey, 3.8 * k, 4.6 * k);
+      g.fillStyle(INK, a).fillCircle(fx - ex + 0.7 * k, ey + 0.5 * k, 1.1 * k).fillCircle(fx + ex + 0.7 * k, ey + 0.5 * k, 1.1 * k);
+      arcLine(g, fx, my - 1.4 * k, 1.8 * k, 0.3, Math.PI - 0.3, 1 * k, INK, a);
+      break;
+    case 'open-face':
+      g.fillStyle(INK, a).fillCircle(fx - ex + 0.5, ey, 1.1 * k).fillCircle(fx + ex + 0.5, ey, 1.1 * k);
+      g.fillStyle(0xff7a8a, a * 0.55).fillCircle(fx - ex - 0.8 * k, ey + 2.6 * k, 1.3 * k).fillCircle(fx + ex + 1.2 * k, ey + 2.6 * k, 1.3 * k);
+      arcLine(g, fx + 0.3, my - 1.2 * k, 1.4 * k, 0.4, Math.PI - 0.4, 0.9 * k, INK, a);
+      break;
+    case 'grin':
+      // happy closed eyes and a big open grin
+      arcLine(g, fx - ex, ey + 0.8 * k, 1.5 * k, Math.PI + 0.3, -0.3, 1.1 * k, INK, a);
+      arcLine(g, fx + ex, ey + 0.8 * k, 1.5 * k, Math.PI + 0.3, -0.3, 1.1 * k, INK, a);
+      g.fillStyle(INK, a);
+      g.slice(fx, my - 1 * k, 3.2 * k, 0, Math.PI, false).fillPath();
+      g.fillStyle(WHITE, a).fillRect(fx - 2.6 * k, my - 1 * k, 5.2 * k, 1.1 * k);
       break;
     case 'sharp-eyes':
       g.fillStyle(WHITE, a);
-      g.fillTriangle(fx - ex - 2, ey - 1.6, fx - ex + 1.8, ey - 0.4, fx - ex - 1.4, ey + 1.6);
-      g.fillTriangle(fx + ex + 2, ey - 1.6, fx + ex - 1.8, ey - 0.4, fx + ex + 1.4, ey + 1.6);
+      g.fillTriangle(fx - ex - 2.2 * k, ey - 1.8 * k, fx - ex + 2 * k, ey - 0.3 * k, fx - ex - 1.6 * k, ey + 1.8 * k);
+      g.fillTriangle(fx + ex + 2.2 * k, ey - 1.8 * k, fx + ex - 2 * k, ey - 0.3 * k, fx + ex + 1.6 * k, ey + 1.8 * k);
+      g.lineStyle(1 * k, INK, a).lineBetween(fx - 1.4 * k, my, fx + 2 * k, my - 0.8 * k); // smirk
       break;
     case 'sleepy-eyes':
-      g.fillStyle(WHITE, a).fillRect(fx - ex - 1.6, ey, 3.2, 1.4).fillRect(fx + ex - 1.6, ey, 3.2, 1.4);
+      arcLine(g, fx - ex, ey - 0.6 * k, 1.6 * k, 0.2, Math.PI - 0.2, 1.1 * k, INK, a);
+      arcLine(g, fx + ex, ey - 0.6 * k, 1.6 * k, 0.2, Math.PI - 0.2, 1.1 * k, INK, a);
+      g.lineStyle(0.9 * k, INK, a).strokeCircle(fx + 0.5 * k, my + 0.3 * k, 1 * k);
+      break;
+    case 'cyclops':
+      g.fillStyle(WHITE, a).fillCircle(fx, ey, 3.4 * k);
+      g.fillStyle(accent, a).fillCircle(fx + 0.9 * k, ey + 0.3 * k, 1.9 * k);
+      g.fillStyle(INK, a).fillCircle(fx + 1.1 * k, ey + 0.4 * k, 1 * k);
+      g.lineStyle(0.9 * k, INK, a).lineBetween(fx - 1.3 * k, my + 0.6 * k, fx + 1.8 * k, my + 0.6 * k);
+      break;
+    case 'shades':
+      g.fillStyle(INK, a).fillRoundedRect(fx - ex - 2.4 * k, ey - 1.7 * k, 4.6 * k, 3.4 * k, 1.2 * k).fillRoundedRect(fx + ex - 2.2 * k, ey - 1.7 * k, 4.6 * k, 3.4 * k, 1.2 * k);
+      g.fillRect(fx - 0.6 * k, ey - 1.2 * k, 1.4 * k, 0.9 * k);
+      g.fillStyle(WHITE, a * 0.6).fillRect(fx - ex - 1.4 * k, ey - 1.1 * k, 1.2 * k, 0.8 * k).fillRect(fx + ex - 1.2 * k, ey - 1.1 * k, 1.2 * k, 0.8 * k);
+      arcLine(g, fx + 0.8 * k, my - 1.6 * k, 1.8 * k, 0.5, Math.PI - 1.2, 1 * k, INK, a);
+      break;
+    case 'mask':
+      g.fillStyle(accent, a).fillRoundedRect(-hr + 0.6, ey - 2.2 * k, hr * 2 - 1.2, 4.4 * k, 2 * k);
+      g.fillStyle(WHITE, a).fillEllipse(fx - ex, ey, 3 * k, 2.2 * k).fillEllipse(fx + ex, ey, 3 * k, 2.2 * k);
+      g.lineStyle(0.9 * k, INK, a).lineBetween(fx - 1 * k, my + 0.4 * k, fx + 1.6 * k, my + 0.4 * k);
       break;
     case 'visor':
-      g.fillStyle(INK, a).fillRoundedRect(-hr + 1, ey - 2, hr * 2 - 1, 4, 2);
-      g.fillStyle(accent, a).fillRect(fx + 1, ey - 1.2, 3, 1.2);
+      g.fillStyle(INK, a).fillRoundedRect(-hr + 0.8, ey - 2.2 * k, hr * 2 - 0.8, 4.4 * k, 2 * k);
+      g.fillStyle(accent, a).fillRect(fx + 0.8 * k, ey - 1.2 * k, 3.4 * k, 1.3 * k);
+      arcLine(g, fx, my - 0.6 * k, 1.5 * k, 0.35, Math.PI - 0.35, 0.9 * k, INK, a);
       break;
-    case 'open-face':
-      g.fillStyle(INK, a).fillCircle(fx - ex + 0.5, ey, 0.95).fillCircle(fx + ex + 0.5, ey, 0.95);
-      g.fillStyle(0xff7a8a, a * 0.5).fillCircle(fx - ex - 0.5, ey + 2.4, 1.1).fillCircle(fx + ex + 1, ey + 2.4, 1.1);
-      g.lineStyle(1, INK, a).lineBetween(fx - 0.6, hy + 3, fx + 1.4, hy + 3);
+    case 'helmet':
+      // the head is drawn in the suit colour; a big dark visor window
+      g.fillStyle(INK, a).fillRoundedRect(fx - hr * 0.75, ey - 2.4 * k, hr * 1.55, 5 * k, 2.4 * k);
+      g.fillStyle(accent, a * 0.9).fillRect(fx + 0.6 * k, ey - 1.4 * k, 3.2 * k, 1.2 * k);
+      g.lineStyle(1, 0xffffff, a * 0.25).strokeCircle(0, hy, hr - 0.6);
       break;
+  }
+  if (blob) {
+    // the bean's highlight
+    g.fillStyle(0xffffff, a * 0.18).fillEllipse(-5, hy - 6, 4, 6);
+    void suit;
   }
 };
 

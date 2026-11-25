@@ -2,6 +2,9 @@
 // tested with MemoryKV; src/server wires it to Devvit Redis. Lives in shared/ only so the
 // node test runner can import it; the client never imports this file.
 
+import { medalFor } from '../medals.ts';
+import { parsePower } from '../sim/powers.ts';
+import { payFor } from './wallet.ts';
 import type { BestRun, Ghost, LeaderboardResponse, LeaderboardRow, RunResponse, TodayResponse } from '../api.ts';
 import { dailyCourse } from '../sim/daily.ts';
 import { isValidLog, replayCourse } from '../sim/replay.ts';
@@ -61,7 +64,8 @@ export const parseBest = (s: string | undefined | null): BestRun | null => {
   if (typeof v !== 'object' || v === null) return null;
   const o = v as Record<string, unknown>;
   if (typeof o.score !== 'number' || typeof o.ticks !== 'number' || typeof o.stars !== 'number' || !isValidLog(o.log)) return null;
-  return { score: o.score, ticks: o.ticks, stars: o.stars, log: o.log };
+  const power = parsePower(o.power) ?? null;
+  return { score: o.score, ticks: o.ticks, stars: o.stars, log: o.log, power };
 };
 
 type Streak = { last: string; count: number };
@@ -214,7 +218,7 @@ export const submitRun = async (kv: KV, user: string, body: unknown, now: Date):
   if (attempts > MAX_ATTEMPTS_PER_DAY) throw new RunRejected('too many attempts today');
   await markLive(kv, user, now);
 
-  const { course } = courseFor(day);
+  const { course, parTicks } = courseFor(day);
   const r = replayCourse(course, log);
 
   // stats, streak, graveyard
@@ -247,8 +251,15 @@ export const submitRun = async (kv: KV, user: string, body: unknown, now: Date):
     const prevRank = await kv.get(K.bestRank(user));
     if (!prevRank || rank < Number(prevRank)) await kv.set(K.bestRank(user), String(rank));
   }
+  const coins = await payFor(kv, user, now, {
+    kind: 'daily',
+    finished: r.finished,
+    medal: r.scoreTicks !== null ? medalFor(r.scoreTicks, parTicks) : null,
+    stars: r.stars,
+  });
   return {
     type: 'run',
+    coins,
     finished: r.finished,
     ticks: r.ticks,
     stars: r.stars,
@@ -282,6 +293,7 @@ export const readBoard = async (
     score: m.score,
     stars: parse(bests[i])?.stars ?? 0,
     look: looks[i] ?? null,
+    power: parse(bests[i])?.power ?? null,
   }));
   let me: LeaderboardRow | null = null;
   if (user) {
@@ -289,7 +301,7 @@ export const readBoard = async (
     if (!me) {
       const [r, best, [look]] = await Promise.all([kv.zRank(boardKey, user), kv.get(bestKey(user)), looksFor(kv, [user])]);
       const b = parse(best);
-      if (r !== undefined && b) me = { rank: r + 1, username: user, score: b.score, stars: b.stars, look: look ?? null };
+      if (r !== undefined && b) me = { rank: r + 1, username: user, score: b.score, stars: b.stars, look: look ?? null, power: b.power ?? null };
     }
   }
   return { rows, me, players: await kv.zCard(boardKey) };

@@ -18,6 +18,7 @@ import type { Level } from '../sim/level.ts';
 import { isValidLog, replayCourse } from '../sim/replay.ts';
 import type { InputLog } from '../sim/types.ts';
 import type { KV } from './kv.ts';
+import { ownedPower, payFor } from './wallet.ts';
 import { RunRejected, dayOf, looksFor, parseBest, parseJson, readBoard } from './service.ts';
 
 /** A level is rated on the "hardest" board once it has this many runs from this many players. */
@@ -143,7 +144,7 @@ export const getLevel = async (kv: KV, user: string | null, id: unknown): Promis
   const top: Ghost[] = [];
   topRaw.forEach((m, i) => {
     const b = parseBest(topBest[i]);
-    if (b) top.push({ username: m.member, rank: i + 1, score: b.score, stars: b.stars, log: b.log, look: topLooks[i] ?? null });
+    if (b) top.push({ username: m.member, rank: i + 1, score: b.score, stars: b.stars, log: b.log, look: topLooks[i] ?? null, power: b.power ?? null });
   });
   let me: LevelResponse['me'] = { best: null, rank: null };
   if (user) {
@@ -165,14 +166,15 @@ export const getLevel = async (kv: KV, user: string | null, id: unknown): Promis
 // ---------------------------------------------------------------- runs
 
 /** Replays a run on the level. Creator runs count for the fastest board but not for difficulty. */
-export const submitLevelRun = async (kv: KV, user: string, id: unknown, body: unknown): Promise<LevelRunResponse> => {
+export const submitLevelRun = async (kv: KV, user: string, id: unknown, body: unknown, now: Date = new Date()): Promise<LevelRunResponse> => {
   const d = await loadDoc(kv, id);
   const log = typeof body === 'object' && body !== null ? (body as Record<string, unknown>).log : null;
   if (!isValidLog(log)) throw new RunRejected('invalid input log');
+  const power = await ownedPower(kv, user, body);
   const attempts = await kv.hIncrBy(K.attempts(d.id), user, 1);
   if (attempts > MAX_LEVEL_ATTEMPTS) throw new RunRejected('too many attempts on this level');
 
-  const r = replayCourse(levelCourse(d.level, d.name), log);
+  const r = replayCourse(levelCourse(d.level, d.name), log, power);
 
   if (user !== d.creator) {
     const writes: Promise<number>[] = [kv.hIncrBy(K.stats(d.id), 'attempts', 1)];
@@ -192,14 +194,16 @@ export const submitLevelRun = async (kv: KV, user: string, id: unknown, body: un
     const prev = parseBest(await kv.get(K.best(d.id, user)));
     if (!prev || r.scoreTicks < prev.score) {
       newBest = true;
-      const best: BestRun = { score: r.scoreTicks, ticks: r.ticks, stars: r.stars, log };
+      const best: BestRun = { score: r.scoreTicks, ticks: r.ticks, stars: r.stars, log, power };
       await kv.set(K.best(d.id, user), JSON.stringify(best));
       await kv.zAdd(K.board(d.id), user, r.scoreTicks);
     }
   }
   const rank = await kv.zRank(K.board(d.id), user);
+  const coins = await payFor(kv, user, now, { kind: 'level', id: d.id, cleared: r.finished, ownLevel: user === d.creator });
   return {
     type: 'levelRun',
+    coins,
     finished: r.finished,
     ticks: r.ticks,
     stars: r.stars,

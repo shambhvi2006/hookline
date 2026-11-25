@@ -1,25 +1,26 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { BODIES, DEFAULT_LOOK, STARTER_ART, HEADWEAR, PATTERNS, PRESETS, ROPES, TRAILS, UNLOCKS, isUnlocked, parseLook, randomLook } from './swinger.ts';
+import { BODIES, DEFAULT_LOOK, FACES, STARTER_ART, HEADWEAR, PATTERNS, PRESETS, ROPES, TRAILS, UNLOCKS, isUnlocked, parseLook, randomLook } from './swinger.ts';
 import { mulberry32 } from './sim/math.ts';
 
 const fresh = { finishes: 0, totalDeaths: 0, streak: 0, bestRank: null, golds: 0, allStarDays: 0, bestEndless: 0 };
 
 void test('presets are valid, unique and unlocked from the start', () => {
-  assert.equal(PRESETS.length, 4);
-  assert.deepEqual(PRESETS.map((p) => p.name), ['Kite', 'Mira', 'Bolt', 'Fern']);
+  assert.equal(PRESETS.length, 6);
+  assert.deepEqual(PRESETS.map((p) => p.name), ['Kite', 'Mira', 'Bolt', 'Fern', 'Pip', 'Nova']);
   for (const p of PRESETS) {
     assert.deepEqual(parseLook(p.look), p.look, p.name);
     for (const [layer, value] of Object.entries(p.look))
       if (typeof value === 'string') assert.ok(isUnlocked(layer, value, fresh), `${p.name} uses locked ${layer}:${value}`);
   }
-  assert.equal(new Set(PRESETS.map((p) => JSON.stringify(p.look))).size, 4);
+  assert.equal(new Set(PRESETS.map((p) => JSON.stringify(p.look))).size, PRESETS.length);
+  // every preset has its own body + face combination, so they look different
+  assert.equal(new Set(PRESETS.map((p) => `${p.look.body}/${p.look.face}`)).size, PRESETS.length);
   assert.deepEqual(parseLook(DEFAULT_LOOK), DEFAULT_LOOK);
 });
 
 void test('SPEC minimums: 5+ options per layer, 6 unlocks', () => {
-  for (const list of [PATTERNS, HEADWEAR, TRAILS]) assert.ok(list.length >= 5);
-  assert.equal(BODIES.length, 3);
+  for (const list of [PATTERNS, HEADWEAR, TRAILS, FACES, BODIES]) assert.ok(list.length >= 5);
   assert.equal(ROPES.length, 4);
   assert.ok(Object.keys(UNLOCKS).length >= 6);
 });

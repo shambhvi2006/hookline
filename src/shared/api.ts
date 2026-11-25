@@ -2,6 +2,8 @@
 import type { Level } from './sim/level.ts';
 import type { InputLog, Twist } from './sim/types.ts';
 import type { Look } from './swinger.ts';
+import type { Power } from './sim/powers.ts';
+import type { Wallet } from './wallet.ts';
 
 export type BestRun = {
   /** finish ticks minus star bonus: what the board ranks (lower is better) */
@@ -9,9 +11,11 @@ export type BestRun = {
   ticks: number;
   stars: number;
   log: InputLog;
+  /** the power used (Endless and levels only) */
+  power?: Power | null;
 };
 
-export type Ghost = { username: string; rank: number; score: number; stars: number; log: InputLog; look: Look | null };
+export type Ghost = { username: string; rank: number; score: number; stars: number; log: InputLog; look: Look | null; power?: Power | null };
 
 export type TodayResponse = {
   type: 'today';
@@ -37,6 +41,7 @@ export type RunRequest = { day: string; log: InputLog };
 
 export type RunResponse = {
   type: 'run';
+  coins?: CoinsInfo;
   /** what the server got when it replayed your inputs (this is what counts) */
   finished: boolean;
   ticks: number;
@@ -50,7 +55,7 @@ export type RunResponse = {
   streak: number;
 };
 
-export type LeaderboardRow = { rank: number; username: string; score: number; stars: number; look: Look | null };
+export type LeaderboardRow = { rank: number; username: string; score: number; stars: number; look: Look | null; power?: Power | null };
 
 export type LeaderboardResponse = {
   type: 'leaderboard';
@@ -78,8 +83,14 @@ export type EndlessResponse = {
   players: number;
 };
 
+/** Coins paid for a verified run. */
+export type CoinsInfo = { earned: number; reasons: string[]; total: number };
+
+export type WalletResponse = { type: 'wallet'; wallet: Wallet; saved: boolean };
+
 export type EndlessRunResponse = {
   type: 'endlessRun';
+  coins?: CoinsInfo;
   /** what the server got when it replayed your inputs */
   metres: number;
   newBest: boolean;
@@ -125,6 +136,7 @@ export type PublishResponse = { type: 'published'; id: string; postId: string | 
 
 export type LevelRunResponse = {
   type: 'levelRun';
+  coins?: CoinsInfo;
   finished: boolean;
   ticks: number;
   stars: number;

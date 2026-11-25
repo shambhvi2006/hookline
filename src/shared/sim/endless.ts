@@ -12,6 +12,7 @@ import { moverDistance } from './movers.ts';
 import { toResult } from './replay.ts';
 import { solveFrom } from './solver.ts';
 import { BOOST_RADIUS, newPlayer, step } from './step.ts';
+import type { Power } from './powers.ts';
 import type { Course, Hook, Input, InputLog, Mover, MoverKind, Pickup, PlayerState, Rect, RunResult } from './types.ts';
 
 export const ZONE_W = 2000; // px per zone (200 m)
@@ -429,8 +430,8 @@ export class Endless {
 }
 
 /** Plays a log through an endless city, building it as the run goes. */
-export const runEndless = (e: Endless, log: InputLog, onTick?: (p: PlayerState) => void): RunResult => {
-  const p = newPlayer(e.course);
+export const runEndless = (e: Endless, log: InputLog, onTick?: (p: PlayerState) => void, power: Power | null = null): RunResult => {
+  const p = newPlayer(e.course, power);
   const input: Input = { hold: false, choice: 'auto' };
   let i = 0;
   while (!p.dead && !p.finished) {
@@ -448,9 +449,9 @@ export const runEndless = (e: Endless, log: InputLog, onTick?: (p: PlayerState) 
 };
 
 /** Player positions every tick (for ghosts). */
-export const traceEndless = (e: Endless, log: InputLog): Pt[] => {
+export const traceEndless = (e: Endless, log: InputLog, power: Power | null = null): Pt[] => {
   const out: Pt[] = [{ x: START_X, y: newPlayer(e.course).y }];
-  runEndless(e, log, (p) => out.push({ x: p.x, y: p.y }));
+  runEndless(e, log, (p) => out.push({ x: p.x, y: p.y }), power);
   return out;
 };
 

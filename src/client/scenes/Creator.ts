@@ -22,7 +22,7 @@ import type { Look, Progress } from '../../shared/swinger';
 import { loadLook, loadProgress, saveLook } from '../game/storage';
 import { SKIES, isSkyUnlocked, loadSkyId, saveSkyId } from '../game/skies';
 import { postLook } from '../game/api';
-import { drawPixelArt, drawRope, drawSwinger, drawTrail } from '../game/swingerDraw';
+import { drawHead, drawPixelArt, drawRope, drawSwinger, drawTrail } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
 
 type Tab = 'Presets' | 'Draw' | 'Body' | 'Suit' | 'Pattern' | 'Face' | 'Head' | 'Rope' | 'Trail' | 'Sky';
@@ -77,6 +77,7 @@ export class Creator extends Phaser.Scene {
   private brush = 1; // 0 = eraser, 1-15 = PIXEL_PALETTE index + 1
   private mirror = true;
   private painting = false;
+  private previewH = 200;
 
   constructor() {
     super('Creator');
@@ -119,21 +120,22 @@ export class Creator extends Phaser.Scene {
     const h = vh(this);
     const pad = 16;
     this.title.setPosition(pad, pad);
-    const previewH = Math.min(240, Math.max(170, h * 0.3));
-    this.nameText.setPosition(w / 2, pad + 6 + previewH - 22);
+    const previewH = Math.min(260, Math.max(180, h * 0.3));
+    this.previewH = previewH;
+    this.nameText.setPosition(w * 0.3, pad + 6 + previewH - 22);
 
-    // tabs (wrap into rows)
-    let x = pad;
-    let y = pad + previewH + 8;
-    for (const t of this.tabTexts) {
-      if (x + t.width > w - pad) {
-        x = pad;
-        y += t.height + 6;
-      }
-      t.setPosition(x, y);
-      x += t.width + 6;
-    }
-    const tabsBottom = y + (this.tabTexts[0]?.height ?? 36) + 10;
+    // tabs: an even grid (5 per row on phones), every chip the same size
+    const cols = w < 560 ? 5 : 10;
+    const gap = 6;
+    const tw = (Math.min(w, 900) - pad * 2 - gap * (cols - 1)) / cols;
+    const tx0 = (w - (tw * cols + gap * (cols - 1))) / 2;
+    const th = 40;
+    const y = pad + previewH + 8;
+    this.tabTexts.forEach((t, i) => {
+      t.setFixedSize(tw, th).setAlign('center').setPadding(0, 11, 0, 0).setFontSize(tw < 70 ? 13 : 14);
+      t.setPosition(tx0 + (i % cols) * (tw + gap), y + Math.floor(i / cols) * (th + gap));
+    });
+    const tabsBottom = y + Math.ceil(this.tabTexts.length / cols) * (th + gap) + 6;
 
     const barH = 76;
     this.doneBtn.setPosition(w - pad - this.doneBtn.width, h - barH + (barH - this.doneBtn.height) / 2);
@@ -155,15 +157,20 @@ export class Creator extends Phaser.Scene {
     const P = this.progress;
     let y = 10;
 
+    /** Cells at least `size` wide, stretched so each row fills the width (no ragged gap). */
     const grid = (size: number, items: Omit<Cell, 'x' | 'y' | 'w' | 'h'>[], cellH = size): void => {
       const gap = 8;
-      const cols = Math.max(1, Math.floor((w - pad * 2 + gap) / (size + gap)));
+      const avail = Math.min(w, 760) - pad * 2;
+      const x0 = (w - avail) / 2;
+      const cols = Math.max(1, Math.floor((avail + gap) / (size + gap)));
+      const cw = (avail - gap * (cols - 1)) / cols;
+      const ch = cellH === size ? Math.min(cw, size * 1.25) : cellH;
       items.forEach((it, i) => {
         const col = i % cols;
         const row = Math.floor(i / cols);
-        this.cells.push({ ...it, x: pad + col * (size + gap), y: y + row * (cellH + gap), w: size, h: cellH });
+        this.cells.push({ ...it, x: x0 + col * (cw + gap), y: y + row * (ch + gap), w: cw, h: ch });
       });
-      y += Math.ceil(items.length / cols) * (cellH + gap) + 6;
+      y += Math.ceil(items.length / cols) * (ch + gap) + 6;
     };
     const header = (text: string): void => {
       this.headers.push({ y, text });
@@ -179,10 +186,12 @@ export class Creator extends Phaser.Scene {
     const figure = (patch: Partial<Look>, scale = 1.7) => (g: Phaser.GameObjects.Graphics, cx: number, cy: number) =>
       drawSwinger(g, { ...L, ...patch }, cx, cy + 3, { tilt: 0, facing: 1, holding: false, t: 0 }, scale);
     const swatch = (color: number) => (g: Phaser.GameObjects.Graphics, cx: number, cy: number) =>
-      g.fillStyle(color, 1).fillRoundedRect(cx - 15, cy - 15, 30, 30, 8);
+      g.fillStyle(color, 1).fillRoundedRect(cx - 16, cy - 16, 32, 32, 9);
+    const head = (patch: Partial<Look>, scale = 3.4) => (g: Phaser.GameObjects.Graphics, cx: number, cy: number) =>
+      drawHead(g, { ...L, ...patch }, cx, cy + 2, scale);
     const palette = (key: 'primary' | 'secondary' | 'hair' | 'ropeColor'): void =>
       grid(
-        46,
+        44,
         PALETTE.map((c, i) => ({ selected: L[key] === i, locked: null, draw: swatch(c), onTap: set({ [key]: i }) })),
       );
 
@@ -190,7 +199,7 @@ export class Creator extends Phaser.Scene {
       case 'Presets':
         header('Start from a preset');
         grid(
-          96,
+          100,
           PRESETS.map((pr) => ({
             selected: sameLook(pr.look, L),
             locked: null,
@@ -288,7 +297,11 @@ export class Creator extends Phaser.Scene {
       }
       case 'Body':
         header('Body shape (looks only, same hitbox)');
-        grid(76, BODIES.map((b) => ({ selected: L.body === b, locked: lockOf('body', b), draw: figure({ body: b }, 2.2), onTap: set({ body: b }) })));
+        grid(
+          100,
+          BODIES.map((b) => ({ selected: L.body === b, locked: lockOf('body', b), label: b[0]!.toUpperCase() + b.slice(1), draw: (g, cx, cy) => figure({ body: b }, 2.7)(g, cx, cy - 10), onTap: set({ body: b }) })),
+          118,
+        );
         break;
       case 'Suit':
         header('Main colour');
@@ -299,19 +312,19 @@ export class Creator extends Phaser.Scene {
       case 'Pattern':
         header('Suit pattern');
         grid(
-          68,
-          PATTERNS.map((pt) => ({ selected: L.pattern === pt, locked: lockOf('pattern', pt), draw: figure({ pattern: pt }, 2.1), onTap: set({ pattern: pt }) })),
+          78,
+          PATTERNS.map((pt) => ({ selected: L.pattern === pt, locked: lockOf('pattern', pt), draw: figure({ pattern: pt }, 2.6), onTap: set({ pattern: pt }) })),
         );
         break;
       case 'Face':
         header('Face');
-        grid(68, FACES.map((f) => ({ selected: L.face === f, locked: lockOf('face', f), draw: figure({ face: f, headwear: 'none' }, 2.4), onTap: set({ face: f }) })));
-        header('Skin (open face)');
-        grid(46, SKIN_TONES.map((c, i) => ({ selected: L.skin === i, locked: null, draw: swatch(c), onTap: set({ skin: i }) })));
+        grid(68, FACES.map((f) => ({ selected: L.face === f, locked: lockOf('face', f), draw: head({ face: f, headwear: 'none' }), onTap: set({ face: f }) })));
+        header(L.face === 'helmet' ? 'Skin (hidden under the helmet)' : 'Skin');
+        grid(44, SKIN_TONES.map((c, i) => ({ selected: L.skin === i, locked: null, draw: swatch(c), onTap: set({ skin: i }) })));
         break;
       case 'Head':
         header('Hair & headwear');
-        grid(68, HEADWEAR.map((hw) => ({ selected: L.headwear === hw, locked: lockOf('headwear', hw), draw: figure({ headwear: hw }, 2.2), onTap: set({ headwear: hw }) })));
+        grid(68, HEADWEAR.map((hw) => ({ selected: L.headwear === hw, locked: lockOf('headwear', hw), draw: head({ headwear: hw }, 2.8), onTap: set({ headwear: hw }) })));
         header('Colour');
         palette('hair');
         break;
@@ -552,9 +565,17 @@ export class Creator extends Phaser.Scene {
     // live preview: swinging from a drone
     const pg = this.preview;
     pg.clear();
-    const hookX = w / 2;
+    // big portrait on the left (so faces and bodies read), swinging on the right
+    const stageTop = 50;
+    const stageH = this.previewH - 40; // above the name label
+    const ps = Math.max(2.4, Math.min(4, stageH / 48));
+    const bob = Math.sin(t * 2.4) * 2;
+    const cy = stageTop + stageH * 0.5;
+    pg.fillStyle(0x000000, 0.25).fillEllipse(w * 0.3, cy + 17 * ps, 22 * ps, 3 * ps);
+    drawSwinger(pg, this.look, w * 0.3, cy + bob, { tilt: Math.sin(t * 1.3) * 0.05, facing: 1, holding: false, t }, ps);
+    const hookX = w * 0.7;
     const hookY = 62;
-    const len = Math.min(110, this.panelTop * 0.42);
+    const len = Math.min(100, this.panelTop * 0.36);
     const ang = Math.sin(t * 2.1) * 0.75;
     const px = hookX + Math.sin(ang) * len;
     const py = hookY + Math.cos(ang) * len;
@@ -565,7 +586,7 @@ export class Creator extends Phaser.Scene {
     pg.fillStyle(THEME.hook, 1).fillCircle(hookX, hookY, 6);
     drawTrail(pg, this.look, this.trailPts, Math.abs(Math.cos(t * 2.1)));
     drawRope(pg, this.look, { x: px, y: py }, { x: hookX, y: hookY });
-    drawSwinger(pg, this.look, px, py, { tilt: -ang, facing: Math.cos(t * 2.1) >= 0 ? 1 : -1, holding: true, t }, 2.4);
+    drawSwinger(pg, this.look, px, py, { tilt: -ang, facing: Math.cos(t * 2.1) >= 0 ? 1 : -1, holding: true, t }, 2);
 
     const preset = PRESETS.find((pr) => sameLook(pr.look, this.look));
     this.nameText.setText(preset ? preset.name : 'Custom');

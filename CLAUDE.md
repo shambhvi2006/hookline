@@ -138,3 +138,14 @@ src/
 
 ## Definition of done for any feature
 Works on mobile + desktop, no console errors, deterministic sim tests pass, and it makes the game feel better within the first 10 seconds of play.
+
+## Powers and coins (Nov 25)
+- Powers (shared/sim/powers.ts): jump (roof hop ×JUMP_MULT + forward push), dash (fresh press in mid-air with no hook grabbed; charges refill on landing), shield (survive a death: bounce up, SHIELD_TICKS of safety, pops you onto a roof if inside a building), rope (grab range ×ROPE_MULT). Three levels each. `newPlayer(course, power)`; `power: null` behaves exactly as before (daily fingerprints unchanged). replayCourse/trace/runEndless/traceEndless take the power.
+- Powers only in Endless and community levels; the daily course is always power-free. Level publishing (creator clear) is power-free too.
+- Wallet (shared/wallet.ts rules, shared/service/wallet.ts KV): `wallet:{user}` {coins, powers{id: level}, equipped}; START_COINS 150, prices 100/200/400. Coins are paid only for server-replayed runs via `payout` and `earn:{day}:{user}` (pays each achievement once a day). Routes: GET /api/wallet, POST /api/wallet/buy {id}, POST /api/wallet/equip {id|null}. Endless/level runs send `power`; the server rejects powers you don't own (`ownedPower`). Bests and ghosts store their power so paths replay correctly.
+- Client: game/wallet.ts (server wallet, local fallback when there is no server), scenes/Powers.ts (shop), Play shows the carried power chip, shield bubble, dash/save effects, "+N 🪙" after a verified run.
+- Play has a Daily / Endless / Levels switch above the dock between runs (`modeTabs`), so you always see which mode you're in.
+
+## Swinger look (Nov 25)
+- Bodies: round, tall, small, robot, caped, blob (geometry in swingerDraw `GEO`). Faces: round-eyes, open-face, grin, sharp-eyes, sleepy-eyes, cyclops, shades, mask, visor, helmet. Skin applies to every face except helmet (head in suit colour). `drawHead` draws close-ups for the creator tiles.
+- Creator: tabs in an even 5-column grid, tile grids stretch to fill the row, big standing portrait + swinging preview.

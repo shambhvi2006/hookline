@@ -19,12 +19,14 @@ import {
 } from './constants.ts';
 import { clamp, dist, dsin } from './math.ts';
 import { dropRect, moverDistance } from './movers.ts';
-import type { Course, Hook, HookOptions, Input, PlayerState } from './types.ts';
+import { DASH_LIFT, DASH_SPEED, SHIELD_BOUNCE, SHIELD_TICKS, jumpMult, jumpPush, powerCharges, ropeMult } from './powers.ts';
+import type { Power } from './powers.ts';
+import type { Course, DeathCause, Hook, HookOptions, Input, PlayerState } from './types.ts';
 
 export const hookX = (h: Hook, tick: number): number =>
   h.amp === 0 ? h.bx : h.bx + h.amp * dsin(tick * DT * h.freq + h.phase);
 
-export const newPlayer = (course: Course): PlayerState => ({
+export const newPlayer = (course: Course, power: Power | null = null): PlayerState => ({
   tick: 0,
   x: START_X,
   y: START_Y,
@@ -40,7 +42,16 @@ export const newPlayer = (course: Course): PlayerState => ({
   picked: [],
   stars: 0,
   dropTicks: course.drops.map(() => -1),
+  power,
+  charges: powerCharges(power),
+  invuln: 0,
+  held: false,
+  dashes: 0,
+  saves: 0,
 });
+
+/** Grab range for this player (the rope power reaches farther). */
+export const rangeOf = (p: PlayerState): number => RANGE * ropeMult(p.power ?? null);
 
 export const STAR_RADIUS = 12;
 export const BOOST_RADIUS = 20;
@@ -62,12 +73,13 @@ export const hookOptions = (course: Course, p: PlayerState, tick: number = p.tic
   let far = -1;
   let farX = -Infinity;
   const hooks = course.hooks;
+  const range = rangeOf(p);
   for (let i = 0; i < hooks.length; i++) {
     const h = hooks[i]!;
     const hx = hookX(h, tick);
-    if (hx < p.x - 25 || hx > p.x + RANGE) continue;
+    if (hx < p.x - 25 || hx > p.x + range) continue;
     const d = dist(hx - p.x, h.y - p.y);
-    if (d >= RANGE || h.y >= p.y + 40) continue;
+    if (d >= range || h.y >= p.y + 40) continue;
     const score = d - (hx > p.x + 20 ? 60 : 0);
     if (score < autoScore) {
       autoScore = score;
@@ -105,7 +117,24 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   if (!input.hold && p.hook !== -1) p.hook = -1;
   // On a roof with nothing in reach, pressing hops: keep holding and you grab the first hook
   // that comes into range on the way up. Lets you get back to swinging after a slide.
-  if (input.hold && p.hook === -1 && p.onRoof) p.vy = -ROOF_JUMP_SPEED;
+  const power = p.power ?? null;
+  if (input.hold && p.hook === -1 && p.onRoof) {
+    p.vy = -ROOF_JUMP_SPEED * jumpMult(power);
+    if (power) p.vx += jumpPush(power);
+  }
+  if (power) {
+    // dash: a fresh press in mid-air with nothing to grab
+    if (power.id === 'dash' && input.hold && !p.held && p.hook === -1 && !p.onRoof && p.charges > 0) {
+      p.charges--;
+      p.dashes++;
+      p.vx = Math.max(p.vx, 0) + DASH_SPEED;
+      p.vy = Math.min(p.vy, -DASH_LIFT);
+    }
+    p.held = input.hold;
+    if (p.invuln > 0) p.invuln--;
+  }
+  const safe = p.invuln > 0;
+  const wasOnRoof = p.onRoof;
 
   p.vy += GRAVITY * course.gravity * DT;
   for (const w of course.winds) {
@@ -153,15 +182,18 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     const cy = clamp(p.y, b.y, b.y + b.h);
     if (dist(p.x - cx, p.y - cy) >= r) continue;
     const cameFromAbove = prevY + r <= b.y + 0.5 && p.vy >= 0 && p.x >= b.x && p.x <= b.x + b.w;
-    if (cameFromAbove) {
+    if (cameFromAbove || safe) {
+      // (a shield save pops you up onto the roof instead of into the wall)
       p.y = b.y - r;
-      p.vy = 0;
+      p.vy = Math.min(0, p.vy);
+      if (cameFromAbove) p.vy = 0;
       p.vx = Math.max(ROOF_RUN_SPEED, p.vx * (1 - ROOF_FRICTION * DT));
       p.onRoof = true;
     } else {
       p.dead = 'wall';
     }
   }
+  if (power?.id === 'dash' && p.onRoof && !wasOnRoof) p.charges = powerCharges(power);
 
   if (p.x > p.maxX) p.maxX = p.x;
   for (let i = 0; i < course.splits.length; i++) {
@@ -172,7 +204,7 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     for (const s of course.spikes) {
       const cx = clamp(p.x, s.x, s.x + s.w);
       const cy = clamp(p.y, s.y, s.y + s.h);
-      if (dist(p.x - cx, p.y - cy) < r) {
+      if (dist(p.x - cx, p.y - cy) < r && !safe) {
         p.dead = 'spiked';
         break;
       }
@@ -195,7 +227,7 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   if (!p.dead) {
     for (const m of course.movers) {
       if (Math.abs(m.x - p.x) > m.len + m.amp + 60) continue;
-      if (moverDistance(m, tick, p.x, p.y) < r) {
+      if (!safe && moverDistance(m, tick, p.x, p.y) < r) {
         p.dead = 'hit';
         break;
       }
@@ -209,9 +241,22 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     const rect = dropRect(d, p.dropTicks[i] ?? -1, tick);
     const cx = clamp(p.x, rect.x, rect.x + rect.w);
     const cy = clamp(p.y, rect.y, rect.y + rect.h);
-    if (dist(p.x - cx, p.y - cy) < r) p.dead = 'crushed';
+    if (!safe && dist(p.x - cx, p.y - cy) < r) p.dead = 'crushed';
   }
+  if (p.dead && power?.id === 'shield' && p.charges > 0) save(p, p.dead);
   if (!p.dead && p.x >= course.end) p.finished = true;
   if (!p.dead && !p.finished && tick >= (course.maxTicks ?? MAX_TICKS)) p.dead = 'timeout';
   return p;
+};
+
+/** Shield: survive the hit, bounce up and stay safe for a moment. */
+const save = (p: PlayerState, cause: DeathCause): void => {
+  p.charges--;
+  p.saves++;
+  p.dead = null;
+  p.invuln = SHIELD_TICKS;
+  p.hook = -1;
+  p.vy = -SHIELD_BOUNCE;
+  p.vx = Math.max(ROOF_RUN_SPEED, Math.abs(p.vx) * 0.6);
+  if (cause === 'fell') p.y = VIEW_H + FALL_MARGIN - 1;
 };

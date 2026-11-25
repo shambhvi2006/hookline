@@ -13,7 +13,7 @@ import type {
   RunResponse,
   TodayResponse,
 } from '../../shared/api';
-import type { InputLog } from '../../shared/sim';
+import type { InputLog, Power } from '../../shared/sim';
 import type { Look } from '../../shared/swinger';
 
 // Thin fetch helpers. Every call fails soft (returns null): the game must keep working
@@ -69,8 +69,8 @@ export const fetchLook = (): Promise<LookResponse | null> => call<LookResponse>(
 
 export const fetchEndless = (): Promise<EndlessResponse | null> => call<EndlessResponse>('/api/endless', 'endless');
 
-export const postEndlessRun = (day: string, log: InputLog): Promise<EndlessRunResponse | null> =>
-  call<EndlessRunResponse>('/api/endless/run', 'endlessRun', { method: 'POST', body: JSON.stringify({ day, log }) });
+export const postEndlessRun = (day: string, log: InputLog, power: Power | null): Promise<EndlessRunResponse | null> =>
+  call<EndlessRunResponse>('/api/endless/run', 'endlessRun', { method: 'POST', body: JSON.stringify({ day, log, power }) });
 
 export const fetchEndlessBoard = (): Promise<LeaderboardResponse | null> => call<LeaderboardResponse>('/api/endless/leaderboard', 'leaderboard');
 
@@ -80,8 +80,8 @@ export const fetchLevels = (sort: LevelSort): Promise<LevelListResponse | null> 
 
 export const fetchLevel = (id: string): Promise<LevelResponse | null> => call<LevelResponse>(`/api/levels/${encodeURIComponent(id)}`, 'level');
 
-export const postLevelRun = (id: string, log: InputLog): Promise<LevelRunResponse | null> =>
-  call<LevelRunResponse>(`/api/levels/${encodeURIComponent(id)}/run`, 'levelRun', { method: 'POST', body: JSON.stringify({ log }) });
+export const postLevelRun = (id: string, log: InputLog, power: Power | null): Promise<LevelRunResponse | null> =>
+  call<LevelRunResponse>(`/api/levels/${encodeURIComponent(id)}/run`, 'levelRun', { method: 'POST', body: JSON.stringify({ log, power }) });
 
 export const fetchLevelBoard = (id: string): Promise<LeaderboardResponse | null> =>
   call<LeaderboardResponse>(`/api/levels/${encodeURIComponent(id)}/leaderboard`, 'leaderboard');

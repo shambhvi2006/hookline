@@ -1,4 +1,4 @@
-import type { InputLog } from '../../shared/sim';
+import type { InputLog, Power } from '../../shared/sim';
 import { DEFAULT_LOOK, parseLook } from '../../shared/swinger';
 import type { Look, Progress } from '../../shared/swinger';
 
@@ -16,6 +16,8 @@ export type DayRecord = {
   starsFound: number[];
   /** best score (finish ticks minus star bonus) */
   bestScore: number | null;
+  /** the power used on the best run (Endless and levels) */
+  bestPower: Power | null;
 };
 
 export const emptyDay = (): DayRecord => ({
@@ -27,6 +29,7 @@ export const emptyDay = (): DayRecord => ({
   deaths: [],
   starsFound: [],
   bestScore: null,
+  bestPower: null,
 });
 
 export const read = (key: string): unknown => {

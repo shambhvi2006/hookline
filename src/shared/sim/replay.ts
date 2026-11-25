@@ -1,6 +1,7 @@
 import { MAX_TICKS } from './constants.ts';
 import { prototypeCourse, sectionAt } from './course.ts';
 import { STAR_BONUS_TICKS, newPlayer, step } from './step.ts';
+import type { Power } from './powers.ts';
 import type { Choice, Course, Input, InputLog, PlayerState, RunResult } from './types.ts';
 
 const CHOICES: readonly Choice[] = ['auto', 'high', 'far'];
@@ -50,8 +51,8 @@ export const toResult = (course: Course, p: PlayerState): RunResult => ({
 });
 
 /** Re-runs a log against a course. Identical inputs always give an identical result. */
-export const replayCourse = (course: Course, log: InputLog): RunResult => {
-  const p = newPlayer(course);
+export const replayCourse = (course: Course, log: InputLog, power: Power | null = null): RunResult => {
+  const p = newPlayer(course, power);
   const input: Input = { hold: false, choice: 'auto' };
   let i = 0;
   while (!p.dead && !p.finished) {
@@ -67,8 +68,8 @@ export const replayCourse = (course: Course, log: InputLog): RunResult => {
 };
 
 /** Replays a log and returns the player position every `every` ticks (for paths and ghosts). */
-export const trace = (course: Course, log: InputLog, every = 1): { x: number; y: number }[] => {
-  const p = newPlayer(course);
+export const trace = (course: Course, log: InputLog, every = 1, power: Power | null = null): { x: number; y: number }[] => {
+  const p = newPlayer(course, power);
   const input: Input = { hold: false, choice: 'auto' };
   const out = [{ x: p.x, y: p.y }];
   let i = 0;

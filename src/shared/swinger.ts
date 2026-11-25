@@ -48,9 +48,9 @@ const ART_RE = /^[0-9a-f]{256}$/;
 
 export const SKIN_TONES = [0xffdbb5, 0xf1c08f, 0xd9a066, 0xa86b3c, 0x7a4a2a, 0x4e2f1d] as const;
 
-export const BODIES = ['round', 'tall', 'small'] as const;
+export const BODIES = ['round', 'tall', 'small', 'robot', 'caped', 'blob'] as const;
 export const PATTERNS = ['plain', 'stripes', 'dots', 'stars', 'waves', 'lightning', 'circuit', 'flames'] as const;
-export const FACES = ['round-eyes', 'sharp-eyes', 'sleepy-eyes', 'visor', 'open-face'] as const;
+export const FACES = ['round-eyes', 'open-face', 'grin', 'sharp-eyes', 'sleepy-eyes', 'cyclops', 'shades', 'mask', 'visor', 'helmet'] as const;
 export const HEADWEAR = ['none', 'spiky', 'ponytail', 'bun', 'beanie', 'cap', 'horns', 'antenna'] as const;
 export const ROPES = ['cord', 'chain', 'vine', 'laser'] as const;
 export const TRAILS = ['ribbon', 'spark', 'bubbles', 'petals', 'pixels', 'comet'] as const;
@@ -68,7 +68,7 @@ export type Look = {
   secondary: number; // index into PALETTE
   pattern: Pattern;
   face: Face;
-  skin: number; // index into SKIN_TONES (used by open-face)
+  skin: number; // index into SKIN_TONES (every face but the helmet)
   headwear: Headwear;
   hair: number; // index into PALETTE (headwear colour)
   rope: RopeStyle;
@@ -92,11 +92,19 @@ export const PRESETS: readonly Preset[] = [
   },
   {
     name: 'Bolt',
-    look: { body: 'small', primary: 2, secondary: 13, pattern: 'dots', face: 'visor', skin: 0, headwear: 'antenna', hair: 11, rope: 'chain', ropeColor: 11, trail: 'pixels', art: STARTER_ART, useArt: false },
+    look: { body: 'small', primary: 2, secondary: 13, pattern: 'dots', face: 'helmet', skin: 0, headwear: 'antenna', hair: 11, rope: 'chain', ropeColor: 11, trail: 'pixels', art: STARTER_ART, useArt: false },
   },
   {
     name: 'Fern',
     look: { body: 'round', primary: 15, secondary: 3, pattern: 'waves', face: 'sleepy-eyes', skin: 4, headwear: 'beanie', hair: 1, rope: 'vine', ropeColor: 3, trail: 'petals', art: STARTER_ART, useArt: false },
+  },
+  {
+    name: 'Pip',
+    look: { body: 'blob', primary: 4, secondary: 10, pattern: 'plain', face: 'grin', skin: 0, headwear: 'none', hair: 4, rope: 'cord', ropeColor: 10, trail: 'bubbles', art: STARTER_ART, useArt: false },
+  },
+  {
+    name: 'Nova',
+    look: { body: 'tall', primary: 13, secondary: 8, pattern: 'circuit', face: 'mask', skin: 2, headwear: 'bun', hair: 13, rope: 'cord', ropeColor: 8, trail: 'ribbon', art: STARTER_ART, useArt: false },
   },
 ];
 
@@ -124,6 +132,10 @@ export const UNLOCKS: Record<string, Unlock> = {
   'trail:spark': { id: 'trail:spark', label: 'Fall 100 times (persistence pays)', test: (p) => p.totalDeaths >= 100 },
   'pattern:flames': { id: 'pattern:flames', label: 'Finish 5 courses', test: (p) => p.finishes >= 5 },
   'headwear:horns': { id: 'headwear:horns', label: 'Reach a daily top 10', test: (p) => p.bestRank !== null && p.bestRank <= 10 },
+  'body:robot': { id: 'body:robot', label: 'Finish 3 courses', test: (p) => p.finishes >= 3 },
+  'body:caped': { id: 'body:caped', label: 'Win a gold medal', test: (p) => p.golds >= 1 },
+  'face:shades': { id: 'face:shades', label: 'Play 2 days in a row', test: (p) => p.streak >= 2 },
+  'face:cyclops': { id: 'face:cyclops', label: 'Swing 500 m in Endless', test: (p) => p.bestEndless >= 500 },
 };
 
 export const isUnlocked = (layer: string, value: string, p: Progress): boolean => {

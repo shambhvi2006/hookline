@@ -5,6 +5,7 @@ import { pruneOldDays } from './game/storage';
 import { unlock } from './game/sfx';
 import { RES } from './game/view';
 import { Builder } from './scenes/Builder';
+import { Powers } from './scenes/Powers';
 import { Creator } from './scenes/Creator';
 import { HowTo } from './scenes/HowTo';
 import { Leaderboard } from './scenes/Leaderboard';
@@ -26,7 +27,7 @@ const config: Phaser.Types.Core.GameConfig = {
   input: { activePointers: 3 },
   render: { antialias: true },
   fps: { target: 60 },
-  scene: [Play, Creator, HowTo, Leaderboard, Levels, Builder],
+  scene: [Play, Creator, HowTo, Leaderboard, Levels, Builder, Powers],
 };
 
 document.addEventListener('DOMContentLoaded', () => {

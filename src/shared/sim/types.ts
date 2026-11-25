@@ -1,3 +1,5 @@
+import type { Power } from './powers.ts';
+
 export type Choice = 'auto' | 'high' | 'far';
 
 export type Input = { hold: boolean; choice: Choice };
@@ -79,6 +81,17 @@ export type PlayerState = {
   stars: number;
   /** tick at which each drop was triggered (-1 = not yet) */
   dropTicks: number[];
+  /** the run's power (null = none) */
+  power: Power | null;
+  /** dash charges left, or shield hits left */
+  charges: number;
+  /** ticks of shield safety left */
+  invuln: number;
+  /** hold on the previous tick (a dash fires on a fresh press) */
+  held: boolean;
+  /** dashes used and shield saves so far (the client plays sounds on changes) */
+  dashes: number;
+  saves: number;
 };
 
 /** One entry per input *change*. Ticks must be strictly increasing. */

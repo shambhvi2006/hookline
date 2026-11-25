@@ -5,6 +5,8 @@ import type { BestRun, EndlessResponse, EndlessRunResponse, Ghost, LeaderboardRe
 import { ENDLESS_MAX_TICKS, Endless, endlessSeed, metres, runEndless } from '../sim/endless.ts';
 import { isValidLog } from '../sim/replay.ts';
 import type { KV } from './kv.ts';
+import { parsePower } from '../sim/powers.ts';
+import { ownedPower, payFor } from './wallet.ts';
 import { RunRejected, WORLD_ID, dayOf, looksFor, markLive, parseJson, readBoard } from './service.ts';
 
 export const MAX_ENDLESS_ATTEMPTS = 3000;
@@ -34,7 +36,7 @@ export const parseEndlessBest = (s: string | undefined | null): BestRun | null =
   if (typeof v !== 'object' || v === null) return null;
   const o = v as Record<string, unknown>;
   if (typeof o.score !== 'number' || typeof o.ticks !== 'number' || !isValidLog(o.log, ENDLESS_MAX_TICKS)) return null;
-  return { score: o.score, ticks: o.ticks, stars: 0, log: o.log };
+  return { score: o.score, ticks: o.ticks, stars: 0, log: o.log, power: parsePower(o.power) ?? null };
 };
 
 const rankOf = async (kv: KV, day: string, user: string): Promise<number | null> => {
@@ -50,7 +52,7 @@ export const getEndless = async (kv: KV, user: string | null, now: Date): Promis
   const top: Ghost[] = [];
   raw.forEach((m, i) => {
     const b = parseEndlessBest(bests[i]);
-    if (b) top.push({ username: m.member, rank: i + 1, score: b.score, stars: 0, log: b.log, look: looks[i] ?? null });
+    if (b) top.push({ username: m.member, rank: i + 1, score: b.score, stars: 0, log: b.log, look: looks[i] ?? null, power: b.power ?? null });
   });
   let me: EndlessResponse['me'] = { best: null, rank: null };
   if (user) {
@@ -67,21 +69,24 @@ export const submitEndlessRun = async (kv: KV, user: string, body: unknown, now:
   const { day: clientDay, log } = body as Record<string, unknown>;
   if (clientDay !== day) throw new RunRejected('stale day');
   if (!isValidLog(log, ENDLESS_MAX_TICKS)) throw new RunRejected('invalid input log');
+  const power = await ownedPower(kv, user, body);
   const attempts = await kv.hIncrBy(K.attempts(day), user, 1);
   if (attempts > MAX_ENDLESS_ATTEMPTS) throw new RunRejected('too many attempts today');
   await markLive(kv, user, now);
 
-  const r = runEndless(cityFor(day), log);
+  const r = runEndless(cityFor(day), log, undefined, power);
   const m = metres(r.maxX);
   const prev = parseEndlessBest(await kv.get(K.best(day, user)));
   const newBest = m > 0 && (!prev || m > prev.score);
   if (newBest) {
-    const best: BestRun = { score: m, ticks: r.ticks, stars: 0, log };
+    const best: BestRun = { score: m, ticks: r.ticks, stars: 0, log, power };
     await kv.set(K.best(day, user), JSON.stringify(best));
     await kv.zAdd(K.board(day), user, -m);
   }
+  const coins = await payFor(kv, user, now, { kind: 'endless', metres: m });
   return {
     type: 'endlessRun',
+    coins,
     metres: m,
     newBest,
     best: newBest ? m : (prev?.score ?? null),

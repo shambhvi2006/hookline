@@ -23,6 +23,7 @@ import {
   hookX,
   mulberry32,
   newPlayer,
+  powerCharges,
   replayCourse,
   STAR_BONUS_TICKS,
   sectionAt,
@@ -30,13 +31,16 @@ import {
   step,
   trace,
 } from '../../shared/sim';
-import type { Choice, Course, DailyCourse, PlayerState, Prompt } from '../../shared/sim';
+import type { Choice, Course, DailyCourse, PlayerState, Power, Prompt } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
 import { emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadProgress, recordAchievement, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
 import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postRun, shareResult } from '../game/api';
+import { applyCoins, equippedPower, loadWallet } from '../game/wallet';
+import { POWER_INFO } from '../../shared/wallet';
+import type { CoinsInfo } from '../../shared/api';
 import type { EndlessResponse, TodayResponse } from '../../shared/api';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
@@ -68,6 +72,7 @@ const DEPTH_Y = -9;
 const LAYER_W = 2048; // parallax texture width (tiles)
 const FIGURE_SCALE = 1.25;
 const DOCK_H = 62; // bottom menu dock
+const TAB_H = 44; // Daily / Endless / Levels switch above the dock
 const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** Practice run: how many times each move is taught in slow motion before the coach lets go. */
 const LEARN = { hold: 3, release: 3, hop: 1 } as const; // swinger art is drawn a bit larger than the hitbox so it reads on phones
@@ -230,6 +235,10 @@ export class Play extends Phaser.Scene {
   private city: CityColors = SKIES[0]!.city;
   private shareState: 'idle' | 'sending' | 'done' | string = 'idle';
   private dock: { icon: Phaser.GameObjects.Text; label: Phaser.GameObjects.Text; zone: Phaser.GameObjects.Zone; accent: number | null }[] = [];
+  /** the power carried into this run (Endless and levels only) */
+  private runPower: Power | null = null;
+  private powerText!: Phaser.GameObjects.Text;
+  private modeTabs: { label: Phaser.GameObjects.Text; zone: Phaser.GameObjects.Zone; on: boolean }[] = [];
   private tipText!: Phaser.GameObjects.Text;
   /** practice run: slow-motion coach */
   private prompt: Prompt = null;
@@ -328,6 +337,7 @@ export class Play extends Phaser.Scene {
     this.zoneRight = text(13, THEME.hudMuted, '700').setOrigin(1, 1).setText('FAR ▶');
     this.hintText = text(18, THEME.gold, '800').setOrigin(0.5);
     this.starText = text(18, THEME.gold, '800');
+    this.powerText = text(13, THEME.hud, '800').setPadding(8, 4, 8, 4);
     this.twistText = text(13, '#0b0e1c', '800').setOrigin(0.5, 0).setPadding(12, 6, 12, 6);
     this.twistBlurb = text(13, THEME.hudMuted, '600').setOrigin(0.5, 0).setAlign('center');
     this.bannerSmall = text(15, THEME.gold, '800').setOrigin(0.5);
@@ -382,6 +392,8 @@ export class Play extends Phaser.Scene {
       this.hintText,
       this.tipText,
       ...this.dock.flatMap((d) => [d.icon, d.label, d.zone]),
+      ...this.modeTabs.flatMap((t) => [t.label, t.zone]),
+      this.powerText,
       this.bestTag,
       this.muteBtn,
       this.shareBtn,
@@ -423,6 +435,7 @@ export class Play extends Phaser.Scene {
     this.snapCamera();
     this.live = true;
     void this.loadServer();
+    void loadWallet();
   }
 
   // ---------------------------------------------------------------- server
@@ -444,10 +457,11 @@ export class Play extends Phaser.Scene {
       this.others = t.top
         .filter((g) => g.username !== t.username)
         .slice(0, 2)
-        .map((g) => ({ username: g.username, rank: g.rank, look: g.look, path: traceEndless(e, g.log) }));
+        .map((g) => ({ username: g.username, rank: g.rank, look: g.look, path: traceEndless(e, g.log, g.power ?? null) }));
       const best = t.me.best;
       if (best && best.score > metres(this.record.bestMaxX)) {
         this.record.bestLog = best.log;
+        this.record.bestPower = best.power ?? null;
         this.record.bestTicks = best.ticks;
         this.record.bestScore = best.score;
         this.rebuildBestPath();
@@ -461,12 +475,13 @@ export class Play extends Phaser.Scene {
       this.others = info.top
         .filter((g) => g.username !== info.username)
         .slice(0, 2)
-        .map((g) => ({ username: g.username, rank: g.rank, look: g.look, path: trace(this.course, g.log) }));
+        .map((g) => ({ username: g.username, rank: g.rank, look: g.look, path: trace(this.course, g.log, 1, g.power ?? null) }));
       const best = info.me.best;
       if (best && (this.record.bestScore === null || best.score < this.record.bestScore)) {
         this.record.bestScore = best.score;
         this.record.bestTicks = best.ticks;
         this.record.bestLog = best.log;
+        this.record.bestPower = best.power ?? null;
         this.record.bestMaxX = this.course.end;
         this.rebuildBestPath();
         this.saveRecord();
@@ -493,6 +508,7 @@ export class Play extends Phaser.Scene {
       this.record.bestScore = best.score;
       this.record.bestTicks = best.ticks;
       this.record.bestLog = best.log;
+      this.record.bestPower = best.power ?? null;
       this.record.bestMaxX = this.course.end;
       this.rebuildBestPath();
       this.saveRecord();
@@ -541,7 +557,8 @@ export class Play extends Phaser.Scene {
       if (!this.endlessServer?.username) return;
       const id = ++this.runId;
       this.lastRun = { id, res: null, pending: true };
-      void postEndlessRun(this.day, [...this.recorder.log]).then((res) => {
+      void postEndlessRun(this.day, [...this.recorder.log], this.p.power).then((res) => {
+        this.gotCoins(res?.coins);
         if (this.lastRun?.id !== id) return;
         this.lastRun = { id, res, pending: false };
         const sv = this.endlessServer;
@@ -556,7 +573,8 @@ export class Play extends Phaser.Scene {
       if (!tg.info.username) return;
       const id = ++this.runId;
       this.lastRun = { id, res: null, pending: true };
-      void postLevelRun(tg.info.id, [...this.recorder.log]).then((res) => {
+      void postLevelRun(tg.info.id, [...this.recorder.log], this.p.power).then((res) => {
+        this.gotCoins(res?.coins);
         if (this.lastRun?.id !== id) return;
         this.lastRun = { id, res, pending: false };
         if (res) {
@@ -571,6 +589,7 @@ export class Play extends Phaser.Scene {
     const id = ++this.runId;
     this.lastRun = { id, res: null, pending: true };
     void postRun(this.day, [...this.recorder.log]).then((res) => {
+      this.gotCoins(res?.coins);
       if (this.lastRun?.id !== id) return;
       this.lastRun = { id, res, pending: false };
       if (res) {
@@ -580,6 +599,15 @@ export class Play extends Phaser.Scene {
         t.stats.players = Math.max(t.stats.players, res.players);
       }
     });
+  }
+
+  /** Coins from a verified run: update the wallet and say what they were for. */
+  private gotCoins(c: CoinsInfo | undefined): void {
+    applyCoins(c);
+    if (!c || c.earned <= 0 || !this.live || this.mode === 'run') return;
+    this.popText.setText(`+${c.earned} 🪙  ${c.reasons.map((r) => r.replace(/^\+\d+ /, '')).join(' · ')}`).setColor(THEME.gold);
+    this.popAt = this.time.now + 1400;
+    sfx.star();
   }
 
   private viewLook(l: Look | null, user?: string): Look {
@@ -660,7 +688,9 @@ export class Play extends Phaser.Scene {
   // ---------------------------------------------------------------- run lifecycle
 
   private resetRun(): void {
-    this.p = newPlayer(this.course);
+    const tg = this.target;
+    this.runPower = tg.kind === 'endless' || tg.kind === 'level' ? equippedPower() : null;
+    this.p = newPlayer(this.course, this.runPower);
     this.prev = { x: this.p.x, y: this.p.y };
     this.acc = 0;
     this.recorder = new InputRecorder();
@@ -705,6 +735,7 @@ export class Play extends Phaser.Scene {
         this.record.bestScore = score;
         this.record.bestTicks = p.tick;
         this.record.bestLog = [...this.recorder.log];
+        this.record.bestPower = p.power;
         this.record.bestSplits = [...p.splitTicks];
         this.rebuildBestPath();
       }
@@ -715,6 +746,7 @@ export class Play extends Phaser.Scene {
       this.record.deaths.push(Math.round(p.x));
       if (this.endless && p.maxX > this.record.bestMaxX) {
         this.record.bestLog = [...this.recorder.log];
+        this.record.bestPower = p.power;
         this.record.bestTicks = p.tick;
         this.record.bestScore = metres(p.maxX);
         this.record.bestMaxX = p.maxX;
@@ -755,7 +787,8 @@ export class Play extends Phaser.Scene {
 
   private rebuildBestPath(): void {
     const log = this.record.bestLog;
-    this.bestPath = !log ? [] : this.endless ? traceEndless(this.endless, log) : trace(this.course, log);
+    const pw = this.record.bestPower ?? null;
+    this.bestPath = !log ? [] : this.endless ? traceEndless(this.endless, log, pw) : trace(this.course, log, 1, pw);
   }
 
   // ---------------------------------------------------------------- frame
@@ -792,7 +825,7 @@ export class Play extends Phaser.Scene {
         const hold = this.holding;
         this.recorder.record(this.p.tick + 1, hold, this.choice);
         this.endless?.ensure(this.p.x); // normally already built ahead (streamEndless)
-        const was = { hook: this.p.hook, roof: this.p.onRoof };
+        const was = { hook: this.p.hook, roof: this.p.onRoof, dashes: this.p.dashes, saves: this.p.saves };
         step(this.course, this.p, { hold, choice: this.choice });
         this.tickSounds(was);
         this.checkNearMiss();
@@ -849,9 +882,21 @@ export class Play extends Phaser.Scene {
   }
 
   /** Sounds for what happened on this tick (grab, let go, land, hop). The sim itself stays silent. */
-  private tickSounds(was: { hook: number; roof: boolean }): void {
+  private tickSounds(was: { hook: number; roof: boolean; dashes: number; saves: number }): void {
     const p = this.p;
     if (p.dead) return;
+    const now = this.time.now;
+    if (p.dashes > was.dashes) {
+      sfx.boost();
+      this.effects.push({ kind: 'burst', x: p.x, y: p.y, start: now, color: 0x1fb6ff });
+    }
+    if (p.saves > was.saves) {
+      sfx.nearMiss();
+      this.effects.push({ kind: 'burst', x: p.x, y: p.y, start: now, color: 0xff6ec7 });
+      this.popText.setText(p.charges > 0 ? `SHIELD! ${p.charges} left` : 'SHIELD! last one').setColor('#ff9ed8');
+      this.popAt = now;
+      if (!REDUCED_MOTION) this.worldCam.shake(120, 0.004);
+    }
     if (was.hook === -1 && p.hook !== -1) {
       sfx.grab();
       this.learned.hold++;
@@ -950,6 +995,7 @@ export class Play extends Phaser.Scene {
     this.serverText.setPosition(w / 2, h * 0.14 + 58).setWordWrapWidth(w - 40);
     this.msg2.setWordWrapWidth(w - pad * 4);
     this.starText.setPosition(pad, pad + 70);
+    this.powerText.setPosition(pad - 4, pad + 70);
     this.twistText.setPosition(w / 2, h * 0.14);
     this.twistBlurb.setPosition(w / 2, h * 0.14 + 32).setWordWrapWidth(w - pad * 4);
     this.bannerSmall.setPosition(w / 2, h * 0.3);
@@ -966,6 +1012,7 @@ export class Play extends Phaser.Scene {
   /** The bottom dock: what you can do from here, as big icon buttons (one row, thumb-sized). */
   private buildDock(text: (size: number, color: string, weight?: string) => Phaser.GameObjects.Text): void {
     const tg = this.target;
+    this.modeTabs = [];
     const go = (scene: string, data?: object) => () => this.scene.start(scene, data);
     const items: { icon: string; label: string; act: () => void; accent?: number }[] = [];
     if (tg.kind === 'tutorial') {
@@ -981,19 +1028,31 @@ export class Play extends Phaser.Scene {
     } else if (tg.kind === 'test') {
       items.push({ icon: '◀', label: 'Builder', act: go('Builder'), accent: 0xffd84a });
     } else {
-      if (tg.kind === 'endless') items.push({ icon: '◀', label: 'Daily', act: go('Play', { target: { kind: 'daily' } }), accent: 0xffd84a });
-      if (tg.kind === 'level') items.push({ icon: '◀', label: 'Levels', act: go('Levels'), accent: 0xffd84a });
       items.push({ icon: '✦', label: 'Swinger', act: go('Creator') });
+      items.push({ icon: '⚡', label: 'Powers', act: go('Powers'), accent: 0xffd84a });
       items.push({ icon: '?', label: 'How to', act: go('HowTo') });
       items.push({
         icon: '♛',
         label: 'Ranks',
         act: tg.kind === 'level' ? go('Leaderboard', { levelId: tg.info.id }) : tg.kind === 'endless' ? go('Leaderboard', { endless: true }) : go('Leaderboard'),
       });
-      if (tg.kind === 'daily') {
-        items.push({ icon: '⚑', label: 'Levels', act: go('Levels') });
-        items.push({ icon: '∞', label: 'Endless', act: go('Play', { target: { kind: 'endless' } }), accent: 0x2fe0b0 });
-      }
+      // which game you're playing, always visible between runs
+      const modes: { kind: 'daily' | 'endless' | 'level'; label: string; act: () => void }[] = [
+        { kind: 'daily', label: '☀ DAILY', act: go('Play', { target: { kind: 'daily' } }) },
+        { kind: 'endless', label: '∞ ENDLESS', act: go('Play', { target: { kind: 'endless' } }) },
+        { kind: 'level', label: '⚑ LEVELS', act: go('Levels') },
+      ];
+      this.modeTabs = modes.map((m) => {
+        const on = tg.kind === m.kind;
+        const label = text(13, on ? '#0b0e1c' : THEME.hud, '800').setOrigin(0.5).setText(m.label).setShadow(0, 0, '#000', 0);
+        const zone = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive({ useHandCursor: true });
+        zone.on('pointerup', () => {
+          if (this.mode === 'run' || (on && m.kind !== 'level')) return;
+          sfx.click();
+          m.act();
+        });
+        return { label, zone, on };
+      });
     }
     this.dock = items.map((it) => {
       const color = it.accent ? `#${it.accent.toString(16).padStart(6, '0')}` : THEME.hud;
@@ -1024,6 +1083,15 @@ export class Play extends Phaser.Scene {
       d.zone.setPosition(x0 + cw * i, y).setSize(cw, DOCK_H);
       (d.zone.input?.hitArea as Phaser.Geom.Rectangle | undefined)?.setTo(0, 0, cw, DOCK_H);
     });
+    const tw = Math.min(w - 16, 360);
+    const tx = (w - tw) / 2;
+    const tcw = tw / Math.max(1, this.modeTabs.length);
+    const ty = y - TAB_H - 8;
+    this.modeTabs.forEach((t, i) => {
+      t.label.setPosition(tx + tcw * i + tcw / 2, ty + TAB_H / 2);
+      t.zone.setPosition(tx + tcw * i, ty).setSize(tcw, TAB_H);
+      (t.zone.input?.hitArea as Phaser.Geom.Rectangle | undefined)?.setTo(0, 0, tcw, TAB_H);
+    });
   }
 
   private drawDock(on: boolean): void {
@@ -1032,6 +1100,10 @@ export class Play extends Phaser.Scene {
       d.icon.setVisible(on);
       d.label.setVisible(on);
       if (d.zone.input) d.zone.input.enabled = on;
+    }
+    for (const t of this.modeTabs) {
+      t.label.setVisible(on);
+      if (t.zone.input) t.zone.input.enabled = on;
     }
     if (!on || this.dock.length === 0) return;
     const g = this.hud;
@@ -1048,6 +1120,16 @@ export class Play extends Phaser.Scene {
       if (i > 0) g.fillStyle(0xffffff, 0.07).fillRect(x0 + cw * i, y + 12, 1, DOCK_H - 24);
       if (d.accent !== null) g.fillStyle(d.accent, 0.12).fillRoundedRect(x0 + cw * i + 4, y + 4, cw - 8, DOCK_H - 8, 14);
     });
+    if (this.modeTabs.length) {
+      const tw = Math.min(w - 16, 360);
+      const tx = (w - tw) / 2;
+      const tcw = tw / this.modeTabs.length;
+      const ty = y - TAB_H - 8;
+      g.fillStyle(0x0b0e2a, 0.88).fillRoundedRect(tx, ty, tw, TAB_H, TAB_H / 2);
+      this.modeTabs.forEach((t, i) => {
+        if (t.on) g.fillStyle(0x2fe0b0, 1).fillRoundedRect(tx + tcw * i + 3, ty + 3, tcw - 6, TAB_H - 6, (TAB_H - 6) / 2);
+      });
+    }
   }
 
   // ---------------------------------------------------------------- baked art
@@ -1528,6 +1610,11 @@ export class Play extends Phaser.Scene {
         : clamp(p.vx / 1400, -0.45, 0.45) + clamp(p.vy / 2400, -0.3, 0.3) * Math.sign(p.vx || 1);
       this.tilt = lerp(this.tilt, target, 1 - Math.exp(-dt * (hookPt ? 30 : 8)));
       drawSwinger(g, this.look, pos.x, pos.y, { tilt: this.tilt, facing: p.vx >= 0 ? 1 : -1, holding: !!hookPt, t: now }, FIGURE_SCALE);
+      if (p.power?.id === 'shield' && (p.charges > 0 || p.invuln > 0)) {
+        const flash = p.invuln > 0 ? 0.5 + 0.5 * Math.sin(now * 30) : 0;
+        g.lineStyle(2, 0xff6ec7, 0.35 + flash * 0.5).strokeCircle(pos.x, pos.y - 4, 24 + flash * 3);
+        g.fillStyle(0xff6ec7, 0.07 + flash * 0.12).fillCircle(pos.x, pos.y - 4, 24);
+      }
     }
   }
 
@@ -1690,6 +1777,18 @@ export class Play extends Phaser.Scene {
     else this.sectionText.setText(tg.kind === 'tutorial' ? 'Practice' : 'Test run');
     this.sectionText.setAlign('right');
     this.starText.setText(this.mode === 'ready' ? '' : `★ ${p.stars}`).setVisible(this.mode !== 'ready' && p.stars > 0);
+    // the power you carry (Endless and levels)
+    const pw = this.mode === 'run' ? p.power : tg.kind === 'endless' || tg.kind === 'level' ? equippedPower() : null;
+    if (pw) {
+      const info = POWER_INFO[pw.id];
+      const left = this.mode === 'run' ? p.charges : powerCharges(pw);
+      const pips = pw.id === 'dash' || pw.id === 'shield' ? ` ${'●'.repeat(left)}${'○'.repeat(Math.max(0, powerCharges(pw) - left))}` : ` Lv${pw.level}`;
+      this.powerText
+        .setText(`${info.icon} ${info.name.toUpperCase()}${pips}`)
+        .setBackgroundColor(`#${info.color.toString(16).padStart(6, '0')}33`)
+        .setVisible(true);
+    } else this.powerText.setVisible(tg.kind === 'endless' && this.mode !== 'run').setText('⚡ no power · tap POWERS').setBackgroundColor('#ffffff14');
+    this.starText.setY(this.powerText.visible ? this.powerText.y + 26 : this.powerText.y);
 
     // progress bar
     const pad = Math.max(14, Math.min(24, w * 0.04));
@@ -1994,7 +2093,7 @@ export class Play extends Phaser.Scene {
     const n = c.sections.length;
     const mw = Math.min(w - 84, 460);
     const x0 = (w - mw) / 2;
-    const y = h - DOCK_H - 10 - 92; // just above the dock
+    const y = h - DOCK_H - 10 - (this.modeTabs.length ? TAB_H + 8 : 0) - 92; // just above the dock and mode switch
     const bestX = this.record.bestMaxX;
     const finished = this.record.bestScore !== null;
     const levelEnd = (i: number): number => (c.sections[i + 1]?.from ?? 1) * c.end;

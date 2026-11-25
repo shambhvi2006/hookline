@@ -14,6 +14,7 @@ import type {
   PublishResponse,
   RunResponse,
   TodayResponse,
+  WalletResponse,
 } from '../../shared/api';
 import { RunRejected, getLeaderboard, getLook, getToday, reportArt, saveLook, submitRun } from '../../shared/service/service';
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
@@ -22,6 +23,7 @@ import { getSplash } from '../../shared/service/daily-post';
 import { postLevel, shareComment } from '../core/post';
 import { shareRun } from '../../shared/service/share';
 import { redisKV } from '../core/redisKV';
+import { buy, equip, getWallet } from '../../shared/service/wallet';
 
 export const api = new Hono();
 
@@ -167,6 +169,36 @@ api.post('/endless/run', async (c) => {
   } catch (e) {
     if (e instanceof RunRejected && e.message === 'stale day') return fail(c, 409, e.message);
     return rejected(c, e, 'save endless run');
+  }
+});
+
+// ---------------------------------------------------------------- coins and powers
+
+api.get('/wallet', async (c) => {
+  try {
+    return c.json<WalletResponse>(await getWallet(redisKV, currentUser()));
+  } catch (e) {
+    return rejected(c, e, 'load wallet');
+  }
+});
+
+api.post('/wallet/buy', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to buy powers');
+  try {
+    return c.json<WalletResponse>(await buy(redisKV, user, await c.req.json()));
+  } catch (e) {
+    return rejected(c, e, 'buy power');
+  }
+});
+
+api.post('/wallet/equip', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to pick a power');
+  try {
+    return c.json<WalletResponse>(await equip(redisKV, user, await c.req.json()));
+  } catch (e) {
+    return rejected(c, e, 'equip power');
   }
 });
 

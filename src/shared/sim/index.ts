@@ -2,7 +2,7 @@ export * from './constants.ts';
 export * from './types.ts';
 export { mulberry32, hashString, dsin, dist } from './math.ts';
 export { SECTIONS, EMPTY_EXTRAS, sectionAt, sectionIndexAt, prototypeCourse } from './course.ts';
-export { newPlayer, step, hookOptions, hookX, STAR_RADIUS, BOOST_RADIUS, STAR_BONUS_TICKS } from './step.ts';
+export { newPlayer, step, hookOptions, hookX, rangeOf, STAR_RADIUS, BOOST_RADIUS, STAR_BONUS_TICKS } from './step.ts';
 export { moverPos, moverDistance, fanAngle, dropRect, MOVER_RADIUS } from './movers.ts';
 export { InputRecorder, isValidLog, replay, replayCourse, toResult, trace } from './replay.ts';
 export { botHold, runBot } from './bot.ts';
@@ -17,3 +17,5 @@ export type { Level, LevelHook, LevelRoof, LevelSpike, LevelThing, ThingKind } f
 export { Endless, ENDLESS_MAX_TICKS, ZONE_W, ZONE_NAMES, endlessSeed, metres, runEndless, traceEndless, zoneClearance, zoneName, zoneOf } from './endless.ts';
 export { TUTORIAL_LEVEL, TUTORIAL_TIPS, coachPrompt } from './tutorial.ts';
 export type { Prompt } from './tutorial.ts';
+export { POWER_IDS, MAX_POWER_LEVEL, isPowerId, parsePower, powerCharges, JUMP_MULT, DASH_CHARGES, SHIELD_HITS, ROPE_MULT } from './powers.ts';
+export type { Power, PowerId } from './powers.ts';
