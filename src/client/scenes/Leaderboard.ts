@@ -294,6 +294,10 @@ export class Leaderboard extends Phaser.Scene {
               ? d.players
                 ? `${d.players} ${d.players === 1 ? 'player' : 'players'} in today's endless city · same city for everyone`
                 : 'No one has run the endless city today. Go set the distance!'
+              : d?.mode
+              ? d.players
+                ? `${d.players} ${d.players === 1 ? 'player has' : 'players have'} cleared this level`
+                : 'No one has cleared this level yet. Be the first on the board!'
               : d?.level
               ? `${d.level.name} by u/${d.level.creator} · ${d.players} ${d.players === 1 ? 'player has' : 'players have'} cleared it`
               : d && d.players

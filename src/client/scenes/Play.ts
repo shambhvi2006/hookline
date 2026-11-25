@@ -2290,7 +2290,7 @@ export class Play extends Phaser.Scene {
   /** Watching a board run: who it is, and what to do when it ends. */
   private drawWatch(w: number, h: number): void {
     const wt = this.watch;
-    this.watchText.setVisible(!!wt);
+    this.watchText.setVisible(!!wt && this.mode === 'run');
     if (!wt) return;
     const pw = wt.power ? `  ·  ${POWER_INFO[wt.power.id].icon} ${POWER_INFO[wt.power.id].name}` : '';
     const who = `u/${wt.username}${wt.rank ? `  #${wt.rank}` : ''}${pw}`;
@@ -2303,7 +2303,7 @@ export class Play extends Phaser.Scene {
     const e = this.endless;
     this.msg.setScale(1).setText(e ? `${metres(p.maxX)} m` : p.finished ? `${fmt(p.tick - p.stars * STAR_BONUS_TICKS)}s` : 'Crashed').setVisible(true);
     const vs = !e && p.finished && this.daily.parTicks ? `\n${fmt(p.tick)}s${p.stars ? ` − ${p.stars}★` : ''} · ${this.perfects} perfect release${this.perfects === 1 ? '' : 's'}` : '';
-    this.msg2.setText(`u/${wt.username}'s run${vs}\nTap to try it yourself`).setVisible(true);
+    this.msg2.setText(`${who}${vs}\nTap to try it yourself`).setVisible(true);
     this.shareBtn.setVisible(false);
   }
 
