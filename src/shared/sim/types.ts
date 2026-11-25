@@ -5,15 +5,24 @@ export type Choice = 'auto' | 'high' | 'far';
 export type Input = { hold: boolean; choice: Choice };
 
 /** A hook. Moving hooks oscillate horizontally: x = bx + amp * sin(t * freq + phase). */
-export type Hook = { bx: number; y: number; amp: number; freq: number; phase: number };
+export type Hook = { bx: number; y: number; amp: number; freq: number; phase: number; /** colour hook (0–2): grabbing it sets your colour */ color?: number };
 
 /** Axis-aligned rectangle; y grows downward. */
 export type Rect = { x: number; y: number; w: number; h: number };
 
 export type Section = { name: string; from: number }; // from = fraction of COURSE_END
 
-/** star: collect for -0.5 s; boost: one-time push along (dx, dy) (unit vector). */
-export type Pickup = { x: number; y: number; kind: 'star' | 'boost'; dx: number; dy: number };
+/**
+ * star: collect for -0.5 s; boost: one-time push along (dx, dy) (unit vector);
+ * paint: a dot of a Skywriter shape; cat: a stranded cat to rescue (Flood). Paint and cats only count.
+ */
+export type Pickup = { x: number; y: number; kind: 'star' | 'boost' | 'paint' | 'cat'; dx: number; dy: number };
+
+/** Colour gate: a glowing wall at x (GATE_W wide) from y to y + h. Pass only in its colour (0–2). */
+export type Gate = { x: number; y: number; h: number; color: number };
+
+/** Flood: between x0 and x1 the water rises from the street (rise px/s) once you enter, up to y = top. */
+export type Flood = { x0: number; x1: number; rise: number; top: number };
 
 /**
  * Moving hazards; positions are pure functions of the tick (see movers.ts).
@@ -57,9 +66,11 @@ export type Course = {
   events: readonly VisualEvent[];
   /** Time limit in ticks (default MAX_TICKS). Endless runs get longer. */
   maxTicks?: number;
+  gates?: readonly Gate[];
+  floods?: readonly Flood[];
 };
 
-export type DeathCause = 'fell' | 'spiked' | 'wall' | 'hit' | 'crushed' | 'timeout';
+export type DeathCause = 'fell' | 'spiked' | 'wall' | 'hit' | 'crushed' | 'gate' | 'drowned' | 'timeout';
 
 export type PlayerState = {
   tick: number;
@@ -92,6 +103,12 @@ export type PlayerState = {
   /** dashes used and shield saves so far (the client plays sounds on changes) */
   dashes: number;
   saves: number;
+  /** your colour (0–2) from the last colour hook grabbed, -1 = none */
+  color: number;
+  /** tick you entered each flood (-1 = not yet) */
+  floodTicks: number[];
+  paints: number;
+  cats: number;
 };
 
 /** One entry per input *change*. Ticks must be strictly increasing. */
@@ -112,4 +129,7 @@ export type RunResult = {
   stars: number;
   /** finish time minus star bonuses; what the leaderboard ranks (finishers only) */
   scoreTicks: number | null;
+  /** Skywriter dots painted and Flood cats saved */
+  paints: number;
+  cats: number;
 };

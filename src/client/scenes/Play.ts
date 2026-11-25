@@ -2006,7 +2006,7 @@ export class Play extends Phaser.Scene {
         .setVisible(true);
     } else if (this.mode === 'dead' && tg.kind === 'tutorial') {
       this.msg.setText('Almost!').setScale(1).setVisible(true);
-      const cause = { fell: 'You fell into the street.', spiked: 'Spikes!', wall: 'You hit a wall.', hit: 'You hit something moving.', crushed: 'Look out above!', timeout: 'Out of time.' }[p.dead ?? 'fell'];
+      const cause = { fell: 'You fell into the street.', spiked: 'Spikes!', wall: 'You hit a wall.', hit: 'You hit something moving.', crushed: 'Look out above!', gate: 'Wrong colour for that gate!', drowned: 'The flood caught you.', timeout: 'Out of time.' }[p.dead ?? 'fell'];
       this.msg2.setText(`${cause}\nTap to try again. The game slows down to help.`).setVisible(true);
     } else if (this.mode === 'won' && tg.kind === 'tutorial') {
       this.msg.setText("You've got it! ✓").setScale(1).setVisible(true);
@@ -2017,7 +2017,7 @@ export class Play extends Phaser.Scene {
       const best = metres(this.record.bestMaxX);
       const z = zoneOf(p.x);
       this.msg.setText(`${m} m`).setVisible(true);
-      const cause = { fell: 'fell into the street', spiked: 'hit spikes', wall: 'hit a wall', hit: `hit a moving hazard`, crushed: 'flattened by a billboard', timeout: 'ran out of time' }[p.dead ?? 'fell'];
+      const cause = { fell: 'fell into the street', spiked: 'hit spikes', wall: 'hit a wall', hit: `hit a moving hazard`, crushed: 'flattened by a billboard', gate: 'wrong colour at a gate', drowned: 'caught by the flood', timeout: 'ran out of time' }[p.dead ?? 'fell'];
       this.msg2
         .setText(`${cause} in Zone ${z + 1} · ${zoneName(z)}\n${m >= best ? 'new best today!' : `best ${best} m`}\n${this.rankLine()}tap to go again`)
         .setVisible(true);
@@ -2026,7 +2026,7 @@ export class Play extends Phaser.Scene {
       const pct = Math.round((p.maxX / c.end) * 100);
       const bestPct = Math.round((this.record.bestMaxX / c.end) * 100);
       this.msg.setText(tg.kind === 'daily' || tg.kind === 'weekly' ? `Level ${sectionIndexAt(c, p.x) + 1} · ${pct}%` : `${pct}%`).setVisible(true);
-      const cause = { fell: 'fell into the street', spiked: 'hit spikes', wall: 'hit a wall', hit: `hit a moving hazard`, crushed: 'flattened by a billboard', timeout: 'ran out of time' }[p.dead ?? 'fell'];
+      const cause = { fell: 'fell into the street', spiked: 'hit spikes', wall: 'hit a wall', hit: `hit a moving hazard`, crushed: 'flattened by a billboard', gate: 'wrong colour at a gate', drowned: 'caught by the flood', timeout: 'ran out of time' }[p.dead ?? 'fell'];
       this.msg2
         .setText(`${cause}${tg.kind === 'daily' || tg.kind === 'weekly' ? ` in ${sectionAt(c, p.x)}` : ''}\nbest ${Math.min(100, bestPct)}%  ·  ${this.rankLine()}tap to go again`)
         .setVisible(true);

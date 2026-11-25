@@ -4,6 +4,7 @@ import { replayCourse } from './replay.ts';
 import { wantsGrab, wantsRelease } from './solver.ts';
 import { newPlayer, step } from './step.ts';
 import type { Choice, Course, InputLog, RunResult, Twist } from './types.ts';
+import type { SectionKind } from './features.ts';
 
 /**
  * A "noisy bot" plays like a human of random skill: the solver's policy with a personal
@@ -45,6 +46,8 @@ export const runNoisyBot = (course: Course, botSeed: number): RunResult => {
     splitTicks: p.splitTicks,
     stars: p.stars,
     scoreTicks: null,
+    paints: p.paints,
+    cats: p.cats,
   };
 };
 
@@ -78,11 +81,15 @@ export type DailyCourse = {
   attempt: number;
 };
 
+/** Each weekday features one obstacle (Monday is plain rooftops). Index = getUTCDay(). */
+export const WEEKDAY_FEATURES: readonly SectionKind[] = ['gates', 'rooftops', 'flood', 'gates', 'cranes', 'spikes', 'gusts'];
+export const featureFor = (date: string): SectionKind => WEEKDAY_FEATURES[new Date(`${date}T00:00:00Z`).getUTCDay()]!;
+
 /** The rule of the day, from the date alone (same for every world and attempt). */
 export const twistFor = (date: string): Twist => TWISTS[hashString(`twist:${date}`) % TWISTS.length]!;
 
-const tryKey = (key: string, worldId: string, twist: Twist): Omit<DailyCourse, 'attempt'> | null => {
-  const gen = generateCourse(hashString(key), worldId, twist);
+const tryKey = (key: string, worldId: string, twist: Twist, feature?: SectionKind): Omit<DailyCourse, 'attempt'> | null => {
+  const gen = generateCourse(hashString(key), worldId, twist, undefined, feature && feature !== 'rooftops' ? { feature, from: 0.3, to: 0.85 } : {});
   if (!gen) return null;
   const check = replayCourse(gen.course, gen.parLog);
   if (!check.finished || check.ticks !== gen.parTicks) return null;
@@ -92,10 +99,11 @@ const tryKey = (key: string, worldId: string, twist: Twist): Omit<DailyCourse, '
 /** dailyCourse('2026-11-22', 'neon-night'): same inputs → same course, everywhere. */
 export const dailyCourse = (date: string, worldId: string): DailyCourse => {
   const twist = twistFor(date);
+  const feature = featureFor(date);
   let closest: DailyCourse | null = null;
   let closestDist = Infinity;
   for (let k = 0; k < MAX_TRIES; k++) {
-    const c = tryKey(`${date}|${worldId}#${k}`, worldId, twist);
+    const c = tryKey(`${date}|${worldId}#${k}`, worldId, twist, feature);
     if (!c) continue;
     const rate = c.noisy.finishRate;
     if (rate >= MIN_FINISH_RATE && rate <= MAX_FINISH_RATE) return { ...c, attempt: k };

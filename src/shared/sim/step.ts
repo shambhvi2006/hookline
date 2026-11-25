@@ -21,7 +21,7 @@ import { clamp, dist, dsin } from './math.ts';
 import { dropRect, moverDistance } from './movers.ts';
 import { DASH_LIFT, DASH_SPEED, SHIELD_BOUNCE, SHIELD_TICKS, jumpMult, jumpPush, powerCharges, ropeMult } from './powers.ts';
 import type { Power } from './powers.ts';
-import type { Course, DeathCause, Hook, HookOptions, Input, PlayerState } from './types.ts';
+import type { Course, DeathCause, Flood, Hook, HookOptions, Input, Pickup, PlayerState } from './types.ts';
 
 export const hookX = (h: Hook, tick: number): number =>
   h.amp === 0 ? h.bx : h.bx + h.amp * dsin(tick * DT * h.freq + h.phase);
@@ -48,7 +48,20 @@ export const newPlayer = (course: Course, power: Power | null = null): PlayerSta
   held: false,
   dashes: 0,
   saves: 0,
+  color: -1,
+  floodTicks: (course.floods ?? []).map(() => -1),
+  paints: 0,
+  cats: 0,
 });
+
+export const GATE_W = 12;
+export const PAINT_RADIUS = 10;
+export const CAT_RADIUS = 14;
+const pickupRadius = (k: Pickup['kind']): number => (k === 'star' ? STAR_RADIUS : k === 'boost' ? BOOST_RADIUS : k === 'paint' ? PAINT_RADIUS : CAT_RADIUS);
+
+/** Water surface y of a flood for a player who entered at `enter` (-1 = not yet). */
+export const floodLevel = (f: Flood, enter: number, tick: number): number =>
+  enter < 0 ? VIEW_H + FALL_MARGIN : Math.max(f.top, VIEW_H + FALL_MARGIN - (tick - enter) * DT * f.rise);
 
 /** Grab range for this player (the rope power reaches farther). */
 export const rangeOf = (p: PlayerState): number => RANGE * ropeMult(p.power ?? null);
@@ -112,6 +125,7 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     if (h) {
       p.hook = idx;
       p.ropeLen = dist(p.x - hookX(h, tick), p.y - h.y);
+      if (h.color !== undefined) p.color = h.color;
     }
   }
   if (!input.hold && p.hook !== -1) p.hook = -1;
@@ -213,11 +227,13 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   // pickups
   for (let i = 0; i < course.pickups.length; i++) {
     const k = course.pickups[i]!;
-    const reach = (k.kind === 'star' ? STAR_RADIUS : BOOST_RADIUS) + r;
+    const reach = pickupRadius(k.kind) + r;
     if (Math.abs(p.x - k.x) > reach || Math.abs(p.y - k.y) > reach) continue;
     if (dist(p.x - k.x, p.y - k.y) >= reach || p.picked.includes(i)) continue;
     p.picked.push(i);
     if (k.kind === 'star') p.stars++;
+    else if (k.kind === 'paint') p.paints++;
+    else if (k.kind === 'cat') p.cats++;
     else {
       p.vx += k.dx * BOOST_SPEED;
       p.vy += k.dy * BOOST_SPEED;
@@ -243,6 +259,25 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     const cy = clamp(p.y, rect.y, rect.y + rect.h);
     if (!safe && dist(p.x - cx, p.y - cy) < r) p.dead = 'crushed';
   }
+  // colour gates: only your colour gets through
+  if (!p.dead && !safe && course.gates) {
+    for (const g of course.gates) {
+      if (Math.abs(p.x - (g.x + GATE_W / 2)) >= r + GATE_W / 2 || p.y < g.y - r || p.y > g.y + g.h + r) continue;
+      if (p.color !== g.color) {
+        p.dead = 'gate';
+        break;
+      }
+    }
+  }
+  // floods: the water rises once you're in
+  if (course.floods) {
+    for (let i = 0; i < course.floods.length; i++) {
+      const f = course.floods[i]!;
+      if ((p.floodTicks[i] ?? -1) === -1 && p.x >= f.x0) p.floodTicks[i] = tick;
+      if (p.dead || safe || p.x < f.x0 || p.x > f.x1) continue;
+      if (p.y + r > floodLevel(f, p.floodTicks[i] ?? -1, tick)) p.dead = 'drowned';
+    }
+  }
   if (p.dead && power?.id === 'shield' && p.charges > 0) save(p, p.dead);
   if (!p.dead && p.x >= course.end) p.finished = true;
   if (!p.dead && !p.finished && tick >= (course.maxTicks ?? MAX_TICKS)) p.dead = 'timeout';
@@ -259,4 +294,5 @@ const save = (p: PlayerState, cause: DeathCause): void => {
   p.vy = -SHIELD_BOUNCE;
   p.vx = Math.max(ROOF_RUN_SPEED, Math.abs(p.vx) * 0.6);
   if (cause === 'fell') p.y = VIEW_H + FALL_MARGIN - 1;
+  if (cause === 'drowned') p.y -= 30;
 };

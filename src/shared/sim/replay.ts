@@ -48,6 +48,8 @@ export const toResult = (course: Course, p: PlayerState): RunResult => ({
   splitTicks: [...p.splitTicks],
   stars: p.stars,
   scoreTicks: p.finished ? p.tick - p.stars * STAR_BONUS_TICKS : null,
+  paints: p.paints,
+  cats: p.cats,
 });
 
 /** Re-runs a log against a course. Identical inputs always give an identical result. */

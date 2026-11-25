@@ -8,6 +8,7 @@ import type { DailyCourse } from './daily.ts';
 import { hashString } from './math.ts';
 import { replayCourse } from './replay.ts';
 import type { Twist } from './types.ts';
+import type { SectionKind } from './features.ts';
 
 export const BOSS_NAMES = ['The Iron Mile', 'Neon Gauntlet', 'Spire Run', 'The Long Night', 'Static Storm', 'Glass Canyon', 'The Last Train', 'Skyline Crusher'] as const;
 const DAY_MS = 86_400_000;
@@ -29,6 +30,12 @@ export const bossTwist = (week: string): Twist => {
   return pool[hashString(`bosstwist:${week}`) % pool.length]!;
 };
 
+/** Each boss is built around one obstacle (never plain rooftops). */
+export const bossFeature = (week: string): SectionKind => {
+  const pool: readonly SectionKind[] = ['spikes', 'cranes', 'gates', 'gusts', 'flood'];
+  return pool[hashString(`bossfeat:${week}`) % pool.length]!;
+};
+
 /** Noisy-bot finish rate we accept for a boss: hard, but people do finish. */
 export const BOSS_MIN_RATE = 0.02;
 export const BOSS_MAX_RATE = 0.3;
@@ -40,7 +47,7 @@ export const weeklyCourse = (week: string, worldId: string): DailyCourse => {
   let closest: DailyCourse | null = null;
   let closestDist = Infinity;
   for (let k = 0; k < TRIES; k++) {
-    const gen = generateCourse(hashString(`boss|${week}|${worldId}#${k}`), worldId, twist, BOSS_CLEARANCE);
+    const gen = generateCourse(hashString(`boss|${week}|${worldId}#${k}`), worldId, twist, BOSS_CLEARANCE, { feature: bossFeature(week), from: 0.2, to: 0.95 });
     if (!gen) continue;
     const check = replayCourse(gen.course, gen.parLog);
     if (!check.finished || check.ticks !== gen.parTicks) continue;

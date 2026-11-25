@@ -20,7 +20,7 @@ const MAX_FREE_TICKS = 600; // stuck on a roof with nothing to grab
 
 type Branch = { choice: Choice; hook: number; wait: number; release: number };
 
-const clonePlayer = (p: PlayerState): PlayerState => ({ ...p, splitTicks: [...p.splitTicks], picked: [...p.picked], dropTicks: [...p.dropTicks] });
+const clonePlayer = (p: PlayerState): PlayerState => ({ ...p, splitTicks: [...p.splitTicks], picked: [...p.picked], dropTicks: [...p.dropTicks], floodTicks: [...p.floodTicks] });
 
 /** Whether the prototype policy wants to grab now (only called while not attached). */
 export const wantsGrab = (course: Course, p: PlayerState): boolean => {

@@ -51,7 +51,8 @@ void test('endless gets harder the further you go', () => {
   const reached = new Array<number>(12).fill(0);
   for (let s = 0; s < 4; s++) {
     const e = new Endless(endlessSeed(`ramp-${s}`));
-    while (e.ready < 12) e.next();
+    while (e.ready < 12 && !e.broken) e.next();
+    assert.equal(e.broken, false);
     for (let b = 0; b < 25; b++) {
       const r = runNoisyBot(e.course, s * 100 + b);
       for (let z = 0; z < 12; z++) if (r.maxX >= z * ZONE_W) reached[z]!++;
@@ -63,9 +64,11 @@ void test('endless gets harder the further you go', () => {
 });
 
 void test('zone names and metres', () => {
-  assert.equal(zoneName(0), 'Warm-up');
-  assert.equal(zoneName(7), 'No Mercy');
-  assert.equal(zoneName(8), 'No Mercy 2');
+  assert.equal(zoneName(0), 'Rooftops');
+  assert.equal(zoneName(1), 'Spike Alley');
+  assert.equal(zoneName(4), 'Colour Gates');
+  assert.equal(zoneName(7), 'Flood Run');
+  for (let k = 8; k < 40; k++) assert.notEqual(zoneName(k), zoneName(k - 1));
   assert.equal(metres(60), 0);
   assert.equal(metres(2060), 200);
 });

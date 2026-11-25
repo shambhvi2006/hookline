@@ -8,6 +8,8 @@ import { moverDistance } from './movers.ts';
 import { replayCourse, trace } from './replay.ts';
 import { BOOST_RADIUS, STAR_RADIUS } from './step.ts';
 import type { Course, Drop, Hook, InputLog, Mover, MoverKind, Pickup, Rect, Twist, VisualEvent, Wind } from './types.ts';
+import { SHAPES, colourHooks, colourTrace, placeCats, placeFloods, placeGates, placeShape } from './features.ts';
+import type { SectionKind } from './features.ts';
 
 /**
  * Skyline generator (SPEC §4–5).
@@ -28,7 +30,26 @@ const sectionIndex = (f: number): number => {
 /** Weekly boss: everything sits closer to the par line. */
 export const BOSS_CLEARANCE = [104, 88, 76, 68, 58, 52] as const;
 let clearance: readonly number[] = CLEARANCE;
-const clearanceAt = (x: number): number => clearance[sectionIndex(x / COURSE_END)]!;
+let courseEnd: number = COURSE_END;
+const clearanceAt = (x: number): number => clearance[sectionIndex(x / courseEnd)]!;
+
+/** Extra shape for a course: an obstacle feature over part of it, length, pickups. */
+export type GenOptions = {
+  /** course length (px), default COURSE_END */
+  end?: number;
+  feature?: SectionKind;
+  /** feature range as fractions of the course */
+  from?: number;
+  to?: number;
+  /** how many stars (default 9, 18 on star-shower days) */
+  stars?: number;
+  /** Flood mode: cats to rescue on the par line */
+  cats?: number;
+  /** Skywriter: paint this shape */
+  shape?: string;
+  /** falling billboards (default on) */
+  drops?: boolean;
+};
 
 /** Hanging hazards sit above release apexes, which vary a lot with release timing. */
 const CEILING_FACTOR = 1.8;
@@ -68,16 +89,17 @@ const spanMin = (arr: Float64Array, x0: number, x1: number, fallback: number): n
   return Number.isFinite(m) ? m : fallback;
 };
 
-const layoutHooks = (seed: number): Hook[] => {
+const layoutHooks = (seed: number, end: number, cranes: { from: number; to: number } | null): Hook[] => {
   const R = mulberry32(seed);
   const hooks: Hook[] = [{ bx: 170, y: 130, amp: 0, freq: 0, phase: 0 }];
   let x = 170;
-  while (x < COURSE_END - 260) {
-    const d = x / COURSE_END;
+  while (x < end - 260) {
+    const d = x / end;
     const gap = 150 + d * 105 + R() * 45;
     x += gap;
     const y = 95 + R() * (55 + d * 105);
-    const moving = d > 0.45 && R() < 0.35 + (d > 0.85 ? 0.15 : 0);
+    const crane = cranes !== null && d >= cranes.from && d <= cranes.to;
+    const moving = (d > 0.45 || crane) && R() < (crane ? 0.8 : 0.35 + (d > 0.85 ? 0.15 : 0));
     hooks.push({ bx: x, y, amp: moving ? 26 + R() * 22 : 0, freq: 1 + R() * 1.1, phase: R() * 6 });
   }
   return hooks;
@@ -88,12 +110,12 @@ export type GeneratedCourse = { course: Course; parLog: InputLog; parTicks: numb
 export const TWISTS: readonly Twist[] = ['calm', 'windy', 'low-gravity', 'blackout', 'rush-hour', 'star-shower'];
 
 /** Wind zones are physics, so they are placed before the par line is solved. */
-const layoutWinds = (seed: number, twist: Twist): Wind[] => {
+const layoutWinds = (seed: number, twist: Twist, end: number, gusts: { from: number; to: number } | null): Wind[] => {
   const R = mulberry32((seed ^ 0x77bd) >>> 0);
   const winds: Wind[] = [];
   const add = (from: number, to: number, kinds: readonly ('tail' | 'head' | 'up' | 'down')[]): void => {
     const w = 260 + R() * 160;
-    const x = COURSE_END * (from + R() * (to - from)) - w / 2;
+    const x = end * (from + R() * (to - from)) - w / 2;
     const kind = kinds[Math.floor(R() * kinds.length)]!;
     const force = { tail: [380, 0], head: [-300, 0], up: [0, -900], down: [0, 520] }[kind];
     winds.push({ x, y: -600, w, h: VIEW_H + 600, ax: force[0]!, ay: force[1]! });
@@ -105,32 +127,50 @@ const layoutWinds = (seed: number, twist: Twist): Wind[] => {
     add(0.67, 0.8, ['head', 'down', 'up', 'tail']);
     add(0.86, 0.96, ['head', 'down', 'tail']);
   }
+  if (gusts) {
+    const n = Math.max(2, Math.round((gusts.to - gusts.from) * 6));
+    for (let k = 0; k < n; k++) {
+      const a = gusts.from + ((gusts.to - gusts.from) * k) / n;
+      add(a, a + (gusts.to - gusts.from) / n, ['tail', 'up', 'head', 'down', 'up']);
+    }
+  }
   return winds;
 };
 
-export const generateCourse = (seed: number, worldId: string, twist: Twist = 'calm', gaps: readonly number[] = CLEARANCE): GeneratedCourse | null => {
+export const generateCourse = (
+  seed: number,
+  worldId: string,
+  twist: Twist = 'calm',
+  gaps: readonly number[] = CLEARANCE,
+  opts: GenOptions = {},
+): GeneratedCourse | null => {
   clearance = gaps;
+  courseEnd = opts.end ?? COURSE_END;
   try {
-    return build(seed, worldId, twist);
+    return build(seed, worldId, twist, opts);
   } finally {
     clearance = CLEARANCE;
+    courseEnd = COURSE_END;
   }
 };
 
-const build = (seed: number, worldId: string, twist: Twist): GeneratedCourse | null => {
+const build = (seed: number, worldId: string, twist: Twist, opts: GenOptions): GeneratedCourse | null => {
+  const end = opts.end ?? COURSE_END;
+  const range = opts.feature ? { from: opts.from ?? 0.3, to: opts.to ?? 0.85 } : null;
+  const inFeature = (x: number): boolean => range !== null && x >= end * range.from && x <= end * range.to;
   const base: Course = {
     seed,
     worldId,
-    end: COURSE_END,
-    hooks: layoutHooks(seed),
+    end,
+    hooks: layoutHooks(seed, end, opts.feature === 'cranes' ? range : null),
     buildings: [],
     spikes: [],
-    splits: [COURSE_END * 0.25, COURSE_END * 0.5, COURSE_END * 0.75],
+    splits: [end * 0.25, end * 0.5, end * 0.75],
     sections: SECTIONS,
     ...EMPTY_EXTRAS,
     twist,
     gravity: twist === 'low-gravity' ? 0.75 : 1,
-    winds: layoutWinds(seed, twist),
+    winds: layoutWinds(seed, twist, end, opts.feature === 'gusts' ? range : null),
   };
   const par = solve(base);
   if (!par.solved) return null;
@@ -151,7 +191,7 @@ const build = (seed: number, worldId: string, twist: Twist): GeneratedCourse | n
     const gap = sec >= 4 ? 6 + R() * 22 : 10 + R() * 45;
     const pad = 14;
     const pathLow = spanMax(env.bottom, bx - pad, bx + w + pad, 300);
-    const spiked = sec >= 2 && R() < 0.18 + sec * 0.07;
+    const spiked = (sec >= 2 || (opts.feature === 'spikes' && inFeature(bx))) && R() < 0.18 + sec * 0.07 + (opts.feature === 'spikes' && inFeature(bx) ? 0.4 : 0);
     const spikeH = spiked ? 12 : 0;
     const minRoof = pathLow + r + clearanceAt(bx + w / 2) + spikeH; // roof may not be higher than this
     const wantH = sec === 0 ? 80 + R() * 200 : 60 + R() * 380;
@@ -170,7 +210,8 @@ const build = (seed: number, worldId: string, twist: Twist): GeneratedCourse | n
     const b = hooks[i]!;
     const mid = (a.bx + b.bx) / 2;
     const sec = sectionIndex(mid / base.end);
-    if (sec < 3 || R() > 0.3 + sec * 0.08) continue;
+    const alley = opts.feature === 'spikes' && inFeature(mid);
+    if ((sec < 3 && !alley) || R() > 0.3 + sec * 0.08 + (alley ? 0.35 : 0)) continue;
     const w = 22 + R() * 14;
     const x = mid - w / 2 + (R() - 0.5) * 40;
     const pathHigh = spanMin(env.top, x - 14, x + w + 14, 0);
@@ -185,8 +226,31 @@ const build = (seed: number, worldId: string, twist: Twist): GeneratedCourse | n
   }
 
   const solid: Course = { ...base, buildings, spikes };
-  const extras = placeExtras(solid, path, R);
+  const extras = placeExtras(solid, path, R, opts);
   let course: Course = { ...solid, ...extras };
+
+  // --- the featured obstacle ---
+  if (range) {
+    const x0 = end * range.from;
+    const x1 = end * range.to;
+    const FR = mulberry32((seed ^ 0x5eed) >>> 0);
+    if (opts.feature === 'gates') {
+      colourHooks(base.hooks as Hook[], x0 - 500, x1, FR);
+      const colours = colourTrace(course, par.log);
+      course = { ...course, gates: placeGates(path, colours, x0, x1, Math.max(2, Math.round((x1 - x0) / 700)), FR) };
+    } else if (opts.feature === 'flood') {
+      const floods = placeFloods(path, x0, x1);
+      if (floods.length) course = { ...course, floods };
+    }
+    const more: Pickup[] = [];
+    if (opts.cats) more.push(...placeCats(path, x0, x1, opts.cats, course.pickups));
+    if (opts.shape) more.push(...placeShape(path, x0, x1, SHAPES[opts.shape] ?? SHAPES.heart!, [...course.buildings, ...course.spikes]));
+    if (more.length) {
+      // keep other pickups (boosts, stars) out of the shape's way
+      const kept = course.pickups.filter((k) => more.every((m) => dist(m.x - k.x, m.y - k.y) > 50));
+      course = { ...course, pickups: [...kept, ...more] };
+    }
+  }
 
   // Final check: the par run must survive everything. Remove whatever it hits (rare).
   for (let i = 0; i < 12; i++) {
@@ -199,6 +263,12 @@ const build = (seed: number, worldId: string, twist: Twist): GeneratedCourse | n
     } else if (res.deathCause === 'crushed' && course.drops.length) {
       const near = nearestIndex(course.drops.map((d) => d.x), dx);
       course = { ...course, drops: course.drops.filter((_, k) => k !== near) };
+    } else if (res.deathCause === 'gate' && course.gates?.length) {
+      const near = nearestIndex(course.gates.map((g) => g.x), dx);
+      course = { ...course, gates: course.gates.filter((_, k) => k !== near) };
+    } else if (res.deathCause === 'drowned' && course.floods?.length) {
+      const near = nearestIndex(course.floods.map((f) => f.x0), dx);
+      course = { ...course, floods: course.floods.filter((_, k) => k !== near) };
     } else {
       return null;
     }
@@ -243,6 +313,7 @@ const placeExtras = (
   c: Course,
   path: readonly Pt[],
   R: () => number,
+  opts: GenOptions = {},
 ): Pick<Course, 'movers' | 'pickups' | 'drops' | 'events'> => {
   const r = PLAYER_RADIUS;
   const solids = [...c.buildings, ...c.spikes];
@@ -299,7 +370,7 @@ const placeExtras = (
     rectDistance(solids, x, y) > rad + r + 6 &&
     pickups.every((k) => dist(k.x - x, k.y - y) > 60) &&
     movers.every((m) => dist(m.x - x, m.y - y) > 70);
-  const starCount = c.twist === 'star-shower' ? 18 : 9;
+  const starCount = opts.stars ?? (c.twist === 'star-shower' ? 18 : 9);
   for (let n = 0, tries = 0; n < starCount && tries < starCount * 12; tries++) {
     const i = Math.floor(path.length * (0.06 + R() * 0.9));
     const a = path[i]!;
@@ -334,7 +405,7 @@ const placeExtras = (
 
   // --- falling billboards in The Gauntlet (they drop in front of you) ---
   const drops: Drop[] = [];
-  const dropCount = rush ? 2 : 1;
+  const dropCount = opts.drops === false ? 0 : rush ? 2 : 1;
   for (let n = 0, tries = 0; n < dropCount && tries < 20; tries++) {
     const x = c.end * (0.66 + R() * 0.26);
     const i = indexAtX(path, x);

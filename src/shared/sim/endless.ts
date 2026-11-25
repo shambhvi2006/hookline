@@ -13,17 +13,27 @@ import { toResult } from './replay.ts';
 import { solveFrom } from './solver.ts';
 import { BOOST_RADIUS, newPlayer, step } from './step.ts';
 import type { Power } from './powers.ts';
-import type { Course, Hook, Input, InputLog, Mover, MoverKind, Pickup, PlayerState, Rect, RunResult } from './types.ts';
+import type { Course, Flood, Gate, Hook, Input, InputLog, Mover, MoverKind, Pickup, PlayerState, Rect, RunResult, Wind } from './types.ts';
+import { SECTION_INFO, colourHooks, colourTrace, placeFloods, placeGates } from './features.ts';
+import type { SectionKind } from './features.ts';
 
 export const ZONE_W = 2000; // px per zone (200 m)
 export const ENDLESS_MAX_TICKS = TICKS_PER_SECOND * 60 * 15; // 15 minutes
-export const ZONE_NAMES = ['Warm-up', 'Rooftops', 'Spike Row', 'Busy Air', 'Tight Squeeze', 'Night Shift', 'Overdrive', 'No Mercy'] as const;
+/** Each zone is built around one obstacle; new ones arrive as you go further (see SECTION_INFO). */
+const ZONE_PLAN: readonly SectionKind[] = ['rooftops', 'spikes', 'rooftops', 'cranes', 'gates', 'spikes', 'gusts', 'flood'];
+const LATER: readonly SectionKind[] = ['spikes', 'cranes', 'gates', 'gusts', 'flood'];
+export const zoneKind = (k: number): SectionKind => {
+  if (k < ZONE_PLAN.length) return ZONE_PLAN[k]!;
+  const prev = k === ZONE_PLAN.length ? ZONE_PLAN[ZONE_PLAN.length - 1]! : zoneKind(k - 1);
+  const pool = LATER.filter((x) => x !== prev);
+  return pool[hashString(`zone:${k}`) % pool.length]!;
+};
+export const ZONE_NAMES = ZONE_PLAN.map((k) => SECTION_INFO[k].name);
 const MAX_ZONE = 7; // difficulty stops ramping here (then clearance shrinks a little more)
 
 export const endlessSeed = (day: string): number => hashString(`endless:${day}`);
 export const zoneOf = (x: number): number => Math.max(0, Math.floor(x / ZONE_W));
-export const zoneName = (k: number): string =>
-  k < ZONE_NAMES.length ? ZONE_NAMES[k]! : `${ZONE_NAMES[ZONE_NAMES.length - 1]} ${k - ZONE_NAMES.length + 2}`;
+export const zoneName = (k: number): string => SECTION_INFO[zoneKind(k)].name;
 /** Distance score in metres (10 px = 1 m) from the start line. */
 export const metres = (x: number): number => Math.max(0, Math.floor((x - START_X) / 10));
 
@@ -51,6 +61,10 @@ export class Endless {
   private readonly spikes: Rect[] = [];
   private readonly pickups: Pickup[] = [];
   private readonly movers: Mover[] = [];
+  private readonly winds: Wind[] = [];
+  private readonly gates: Gate[] = [];
+  private readonly floods: Flood[] = [];
+  private readonly windZones = new Set<number>();
   private cursor = 170; // x of the last hook laid out
   private laidOut = 0; // zones with hooks
   private solved = 0; // zones the par line has crossed
@@ -79,10 +93,12 @@ export class Endless {
       gravity: 1,
       pickups: this.pickups,
       movers: this.movers,
-      winds: [],
+      winds: this.winds,
       drops: [],
       events: [],
       maxTicks: ENDLESS_MAX_TICKS,
+      gates: this.gates,
+      floods: this.floods,
     };
     this.parEnd = newPlayer(this.course);
     this.check = newPlayer(this.course);
@@ -106,7 +122,7 @@ export class Endless {
     while (this.laidOut < k + 3) this.layout(this.laidOut++);
     while (!this.broken && this.solved < k + 2) this.solveZone(this.solved++);
     if (this.broken) return;
-    const marks = [this.movers.length, this.pickups.length, this.buildings.length, this.spikes.length] as const;
+    const marks = [this.movers.length, this.pickups.length, this.buildings.length, this.spikes.length, this.gates.length, this.floods.length] as const;
     this.build(k);
     this.verify(k, ...marks);
     if (this.broken) return;
@@ -121,6 +137,23 @@ export class Endless {
 
   /** Hooks for zone k. `retry` > 0 lays them out again, easier, after a failed solve. */
   private layout(k: number, retry = 0): void {
+    // Gusty Heights: wind zones are physics, so they go in before the par line is solved
+    if (zoneKind(k) === 'gusts' && !this.windZones.has(k)) {
+      this.windZones.add(k);
+      const W = this.rng(k, 0x77bd);
+      for (let i = 0; i < 3; i++) {
+        const w = 260 + W() * 160;
+        const x = k * ZONE_W + 200 + i * 560 + W() * 120;
+        const kind = Math.floor(W() * 4);
+        const force = [
+          [380, 0],
+          [-260, 0],
+          [0, -900],
+          [0, 480],
+        ][kind]!;
+        this.winds.push({ x, y: -600, w, h: VIEW_H + 600, ax: force[0]!, ay: force[1]! });
+      }
+    }
     const R = this.rng(k, 0x41c6 + retry * 0x1f3);
     const d = diff(k) * (1 - retry * 0.22);
     if (k === 0 && this.hooks.length === 0) this.hooks.push({ bx: 170, y: 130, amp: 0, freq: 0, phase: 0 });
@@ -129,7 +162,8 @@ export class Endless {
       const gap = 150 + d * 105 + R() * 45;
       this.cursor += gap;
       const y = 95 + R() * (55 + d * 105);
-      const moving = k >= 2 && retry < 2 && R() < 0.12 + d * 0.3;
+      const crane = zoneKind(k) === 'cranes';
+      const moving = (k >= 2 || crane) && retry < 2 && R() < (crane ? 0.75 : 0.12 + d * 0.3);
       this.hooks.push({ bx: this.cursor, y, amp: moving ? 26 + R() * 22 : 0, freq: 1 + R() * 1.1, phase: R() * 6 });
     }
   }
@@ -162,7 +196,7 @@ export class Endless {
 
   private trySolveZone(k: number): boolean {
     const boundary = (k + 1) * ZONE_W;
-    const start = { ...this.parEnd, finished: false, splitTicks: [], picked: [], dropTicks: [] };
+    const start = { ...this.parEnd, finished: false, splitTicks: [], picked: [], dropTicks: [], floodTicks: [...this.parEnd.floodTicks] };
     for (let look = 1; look <= 4; look++) {
       const course: Course = { ...this.course, buildings: [], spikes: [], pickups: [], movers: [], end: boundary + LOOKAHEAD * look };
       const res = solveFrom(course, start, this.parPrev, SOLVE_BUDGET);
@@ -209,10 +243,10 @@ export class Endless {
    * Replays the par line through zone k on the finished city. It should follow the hooks-only
    * line exactly; if a boost ring or hazard got in the way after all, that piece is removed.
    */
-  private verify(k: number, firstMover: number, firstPickup: number, firstBuilding: number, firstSpike: number): void {
+  private verify(k: number, firstMover: number, firstPickup: number, firstBuilding: number, firstSpike: number, firstGate: number, firstFlood: number): void {
     const boundary = (k + 1) * ZONE_W;
     for (let attempt = 0; attempt < 12; attempt++) {
-      const p = { ...this.check, splitTicks: [], picked: [...this.check.picked], dropTicks: [] };
+      const p = { ...this.check, splitTicks: [], picked: [...this.check.picked], dropTicks: [], floodTicks: [...this.check.floodTicks] };
       const input: Input = { ...this.checkInput };
       let i = this.checkIdx;
       let ok = true;
@@ -249,6 +283,8 @@ export class Endless {
       } else if (p.dead === 'hit') nearest(this.movers, firstMover);
       else if (p.dead === 'wall') nearest(this.buildings, firstBuilding);
       else if (p.dead === 'spiked') nearest(this.spikes, firstSpike);
+      else if (p.dead === 'gate') nearest(this.gates, firstGate);
+      else if (p.dead === 'drowned' && this.floods.length > firstFlood) this.floods.length = firstFlood;
       else break;
     }
     // could not repair (never seen in tests): stop the city here rather than ship an unfair zone
@@ -264,6 +300,7 @@ export class Endless {
     const clear = zoneClearance(k);
     const r = PLAYER_RADIUS;
     const R = this.rng(k, 0x9e37);
+    const kind = zoneKind(k);
     const path = this.path;
     const t0 = Math.max(0, (this.zoneTick[k] ?? 0) - 360);
     const t1 = Math.min(path.length - 1, (this.zoneTick[k + 1] ?? path.length - 1) + 360);
@@ -299,7 +336,8 @@ export class Endless {
       let w = narrow ? 40 + R() * 50 : 60 + R() * 90;
       const gap = narrow ? 6 + R() * 22 : 10 + R() * 45;
       w = Math.min(w, x1 - 4 - bx);
-      const spiked = k >= 2 && R() < 0.1 + d * 0.32;
+      const alley = kind === 'spikes';
+      const spiked = (k >= 2 || alley) && R() < 0.1 + d * 0.32 + (alley ? 0.35 : 0);
       const spikeH = spiked ? 12 : 0;
       const pathLow = span(bottom, bx - 14, bx + w + 14, true, 300);
       const minRoof = pathLow + r + clear + spikeH;
@@ -319,14 +357,14 @@ export class Endless {
     }
 
     // hanging hazards between hooks
-    if (k >= 3) {
+    if (k >= 3 || kind === 'spikes') {
       const hooks = this.hooks;
       for (let i = 1; i < hooks.length; i++) {
         const a = hooks[i - 1]!;
         const b = hooks[i]!;
         const mid = (a.bx + b.bx) / 2;
         if (mid < x0 || mid >= x1) continue;
-        if (R() > 0.25 + d * 0.25) continue;
+        if (R() > 0.25 + d * 0.25 + (kind === 'spikes' ? 0.3 : 0)) continue;
         const w = 22 + R() * 14;
         const x = mid - w / 2 + (R() - 0.5) * 40;
         const bot = span(top, x - 14, x + w + 14, false, 0) - r - clear * CEILING_FACTOR;
@@ -388,7 +426,7 @@ export class Endless {
             let ok = true;
             // every moment the par line is within the hazard's reach (a long chain reaches far)
             const reach = m.len + (m.kind === 'ball' ? 0 : m.amp) + need + 20;
-            for (let t = c0; t <= t1 && ok; t++) {
+            for (let t = c0; t < path.length && ok; t++) {
               const q = path[t]!;
               if (Math.abs(q.x - m.x) < reach && moverDistance(m, t, q.x, q.y) < need) ok = false;
             }
@@ -420,6 +458,18 @@ export class Endless {
         this.pickups.push({ x: a.x, y, kind: 'boost', dx: dx / dl, dy: dy / dl });
         break;
       }
+    }
+
+    // the zone's featured obstacle
+    if (kind === 'gates') {
+      // only this zone's hooks: earlier zones may already be under a player
+      colourHooks(this.hooks, x0, x1, this.rng(k, 0xc010));
+      const colours = colourTrace(this.course, this.parLog, { player: this.check, input: this.checkInput, i: this.checkIdx }, x1);
+      const rel: Pt[] = [];
+      for (let t = 0; t < colours.length; t++) rel[t] = path[t]!;
+      this.gates.push(...placeGates(rel, colours, x0 + 500, x1 - 100, 2 + (k >= 8 ? 1 : 0), this.rng(k, 0x6a7e)));
+    } else if (kind === 'flood') {
+      this.floods.push(...placeFloods(path, x0 + 60, x1 - 60, 1000));
     }
   }
 
