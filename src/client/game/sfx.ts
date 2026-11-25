@@ -206,6 +206,11 @@ export const sfx = {
   release(): void {
     noise(0.22, { freq: 900, to: 2200, q: 0.8, vol: 0.06 });
   },
+  /** a perfect release: a soft high shimmer in key, a step higher for each one in a row */
+  perfect(n: number): void {
+    const m = melodyNote(Math.max(0, streak - 1));
+    tone(midi(m.note + 24 + Math.min(n - 1, 4) * 2), 0.16, { type: 'sine', vol: 0.07, wet: 0.8 });
+  },
   land(): void {
     tone(196, 0.09, { type: 'sine', vol: 0.22, to: 150 });
     noise(0.04, { freq: 2400, q: 2, vol: 0.05 });

@@ -19,7 +19,7 @@ import { isValidLog, replayCourse } from '../sim/replay.ts';
 import type { InputLog } from '../sim/types.ts';
 import type { KV } from './kv.ts';
 import { ownedPower, payFor } from './wallet.ts';
-import { RunRejected, dayOf, looksFor, parseBest, parseJson, readBoard } from './service.ts';
+import { RunRejected, dayOf, looksFor, parseBest, parseJson, rankOn, readBoard, recordBest } from './service.ts';
 
 /** A level is rated on the "hardest" board once it has this many runs from this many players. */
 export const MIN_ATTEMPTS = 20;
@@ -35,6 +35,9 @@ const K = {
   attempts: (id: string) => `lvatt:${id}`,
   best: (id: string, user: string) => `lvbest:${id}:${user}`,
   board: (id: string) => `lvlb:${id}`,
+  /** fair board: power-free runs only (default board, ghosts come from it) */
+  fairBest: (id: string, user: string) => `lvbestf:${id}:${user}`,
+  fairBoard: (id: string) => `lvlbf:${id}`,
   seq: 'levels:seq',
   published: (day: string) => `lvpub:${day}`,
   list: (sort: LevelSort) => `levels:${sort}`,
@@ -53,6 +56,14 @@ export type LevelDoc = {
 
 /** Creates the Reddit post for a level; injected so tests can run without Reddit. */
 export type PostLevel = (doc: { id: string; name: string; creator: string }) => Promise<{ postId: string | null; url: string | null }>;
+
+const keysFor = (id: string, user: string, open: boolean) =>
+  open ? { board: K.board(id), best: K.best(id, user) } : { board: K.fairBoard(id), best: K.fairBest(id, user) };
+/** The stored run behind a board row (for watching it). */
+export const levelBestKey = (id: unknown, user: string, open: boolean): string => {
+  if (typeof id !== 'string' || !/^[a-z0-9]{1,12}$/.test(id)) throw new RunRejected('bad level id');
+  return keysFor(id, user, open).best;
+};
 
 const parseDoc = (s: string | null | undefined): LevelDoc | null => {
   const o = parseJson(s);
@@ -139,8 +150,8 @@ export const listLevels = async (kv: KV, sortRaw: unknown): Promise<LevelListRes
 
 export const getLevel = async (kv: KV, user: string | null, id: unknown): Promise<LevelResponse> => {
   const d = await loadDoc(kv, id);
-  const [statsRaw, topRaw] = await Promise.all([kv.hGetAll(K.stats(d.id)), kv.zRange(K.board(d.id), 0, TOP_GHOSTS)]);
-  const [topBest, topLooks] = await Promise.all([kv.mGet(topRaw.map((m) => K.best(d.id, m.member))), looksFor(kv, topRaw.map((m) => m.member))]);
+  const [statsRaw, topRaw] = await Promise.all([kv.hGetAll(K.stats(d.id)), kv.zRange(K.fairBoard(d.id), 0, TOP_GHOSTS)]);
+  const [topBest, topLooks] = await Promise.all([kv.mGet(topRaw.map((m) => K.fairBest(d.id, m.member))), looksFor(kv, topRaw.map((m) => m.member))]);
   const top: Ghost[] = [];
   topRaw.forEach((m, i) => {
     const b = parseBest(topBest[i]);
@@ -148,8 +159,8 @@ export const getLevel = async (kv: KV, user: string | null, id: unknown): Promis
   });
   let me: LevelResponse['me'] = { best: null, rank: null };
   if (user) {
-    const [best, rank] = await Promise.all([kv.get(K.best(d.id, user)), kv.zRank(K.board(d.id), user)]);
-    me = { best: parseBest(best), rank: rank === undefined ? null : rank + 1 };
+    const [best, rank] = await Promise.all([kv.get(K.best(d.id, user)), rankOn(kv, K.fairBoard(d.id), user)]);
+    me = { best: parseBest(best), rank };
   }
   return {
     type: 'level',
@@ -190,16 +201,11 @@ export const submitLevelRun = async (kv: KV, user: string, id: unknown, body: un
   }
 
   let newBest = false;
-  if (r.finished && r.scoreTicks !== null) {
-    const prev = parseBest(await kv.get(K.best(d.id, user)));
-    if (!prev || r.scoreTicks < prev.score) {
-      newBest = true;
-      const best: BestRun = { score: r.scoreTicks, ticks: r.ticks, stars: r.stars, log, power };
-      await kv.set(K.best(d.id, user), JSON.stringify(best));
-      await kv.zAdd(K.board(d.id), user, r.scoreTicks);
-    }
+  const score = r.scoreTicks;
+  if (r.finished && score !== null) {
+    const best: BestRun = { score, ticks: r.ticks, stars: r.stars, log, power };
+    newBest = await recordBest(kv, user, best, score, (prev) => score < prev.score, keysFor(d.id, user, true), keysFor(d.id, user, false));
   }
-  const rank = await kv.zRank(K.board(d.id), user);
   const coins = await payFor(kv, user, now, { kind: 'level', id: d.id, cleared: r.finished, ownLevel: user === d.creator });
   return {
     type: 'levelRun',
@@ -209,14 +215,16 @@ export const submitLevelRun = async (kv: KV, user: string, id: unknown, body: un
     stars: r.stars,
     score: r.scoreTicks,
     newBest,
-    rank: rank === undefined ? null : rank + 1,
-    players: await kv.zCard(K.board(d.id)),
+    rank: await rankOn(kv, K.fairBoard(d.id), user),
+    players: await kv.zCard(K.fairBoard(d.id)),
+    ranked: !power,
+    openRank: await rankOn(kv, K.board(d.id), user),
     stats,
   };
 };
 
-export const getLevelBoard = async (kv: KV, user: string | null, id: unknown): Promise<LeaderboardResponse> => {
+export const getLevelBoard = async (kv: KV, user: string | null, id: unknown, open = false): Promise<LeaderboardResponse> => {
   const d = await loadDoc(kv, id);
-  const b = await readBoard(kv, user, K.board(d.id), (u) => K.best(d.id, u));
-  return { type: 'leaderboard', day: '', ...b, level: { id: d.id, name: d.name, creator: d.creator } };
+  const b = await readBoard(kv, user, open ? K.board(d.id) : K.fairBoard(d.id), (u) => keysFor(d.id, u, open).best);
+  return { type: 'leaderboard', day: '', ...b, level: { id: d.id, name: d.name, creator: d.creator }, boards: open ? 'open' : 'fair' };
 };

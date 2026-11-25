@@ -19,6 +19,7 @@ import type {
   WeeklyRunResponse,
   ModeRunResponse,
   StarsResponse,
+  WatchResponse,
 } from '../../shared/api';
 import { RunRejected, getLeaderboard, getLook, getToday, reportArt, saveLook, submitRun } from '../../shared/service/service';
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
@@ -30,6 +31,7 @@ import { redisKV } from '../core/redisKV';
 import { buy, equip, getWallet } from '../../shared/service/wallet';
 import { getWeekly, getWeeklyBoard, submitWeeklyRun } from '../../shared/service/weekly';
 import { getModeBoard, getStars, submitModeRun } from '../../shared/service/modes';
+import { getWatch } from '../../shared/service/watch';
 
 export const api = new Hono();
 
@@ -150,7 +152,7 @@ api.post('/levels/:id/run', async (c) => {
 
 api.get('/levels/:id/leaderboard', async (c) => {
   try {
-    return c.json<LeaderboardResponse>(await getLevelBoard(redisKV, currentUser(), c.req.param('id')));
+    return c.json<LeaderboardResponse>(await getLevelBoard(redisKV, currentUser(), c.req.param('id'), c.req.query('board') === 'open'));
   } catch (e) {
     return rejected(c, e, 'load level board');
   }
@@ -200,7 +202,7 @@ api.post('/modes/run', async (c) => {
 
 api.get('/modes/leaderboard', async (c) => {
   try {
-    return c.json<LeaderboardResponse>(await getModeBoard(redisKV, currentUser(), { mode: c.req.query('mode'), index: Number(c.req.query('index')) }));
+    return c.json<LeaderboardResponse>(await getModeBoard(redisKV, currentUser(), { mode: c.req.query('mode'), index: Number(c.req.query('index')) }, c.req.query('board') === 'open'));
   } catch (e) {
     return rejected(c, e, 'load the level board');
   }
@@ -267,7 +269,7 @@ api.post('/wallet/equip', async (c) => {
 
 api.get('/endless/leaderboard', async (c) => {
   try {
-    return c.json<LeaderboardResponse>(await getEndlessBoard(redisKV, currentUser(), new Date()));
+    return c.json<LeaderboardResponse>(await getEndlessBoard(redisKV, currentUser(), new Date(), c.req.query('board') === 'open'));
   } catch (e) {
     return rejected(c, e, 'load endless board');
   }
@@ -295,5 +297,16 @@ api.post('/share', async (c) => {
     return c.json(await shareRun(redisKV, user, body, new Date(), (text) => shareComment(postId, user, text)));
   } catch (e) {
     return rejected(c, e, 'share');
+  }
+});
+
+/** The stored run behind a board row, to watch it play back. */
+api.get('/watch', async (c) => {
+  try {
+    return c.json<WatchResponse>(await getWatch(redisKV, c.req.query(), new Date()));
+  } catch (e) {
+    if (e instanceof RunRejected) return fail(c, 404, e.message);
+    console.error('watch failed', e);
+    return fail(c, 500, 'could not load run');
   }
 });

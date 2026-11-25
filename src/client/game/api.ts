@@ -3,6 +3,7 @@ import type {
   EndlessResponse,
   EndlessRunResponse,
   LeaderboardResponse,
+  WatchResponse,
   LevelListResponse,
   LevelResponse,
   LevelRunResponse,
@@ -75,7 +76,8 @@ export const fetchEndless = (): Promise<EndlessResponse | null> => call<EndlessR
 export const postEndlessRun = (day: string, log: InputLog, power: Power | null): Promise<EndlessRunResponse | null> =>
   call<EndlessRunResponse>('/api/endless/run', 'endlessRun', { method: 'POST', body: JSON.stringify({ day, log, power }) });
 
-export const fetchEndlessBoard = (): Promise<LeaderboardResponse | null> => call<LeaderboardResponse>('/api/endless/leaderboard', 'leaderboard');
+export const fetchEndlessBoard = (open = false): Promise<LeaderboardResponse | null> =>
+  call<LeaderboardResponse>(`/api/endless/leaderboard${open ? '?board=open' : ''}`, 'leaderboard');
 
 // ---------------------------------------------------------------- community levels
 
@@ -86,8 +88,8 @@ export const fetchLevel = (id: string): Promise<LevelResponse | null> => call<Le
 export const postLevelRun = (id: string, log: InputLog, power: Power | null): Promise<LevelRunResponse | null> =>
   call<LevelRunResponse>(`/api/levels/${encodeURIComponent(id)}/run`, 'levelRun', { method: 'POST', body: JSON.stringify({ log, power }) });
 
-export const fetchLevelBoard = (id: string): Promise<LeaderboardResponse | null> =>
-  call<LeaderboardResponse>(`/api/levels/${encodeURIComponent(id)}/leaderboard`, 'leaderboard');
+export const fetchLevelBoard = (id: string, open = false): Promise<LeaderboardResponse | null> =>
+  call<LeaderboardResponse>(`/api/levels/${encodeURIComponent(id)}/leaderboard${open ? '?board=open' : ''}`, 'leaderboard');
 
 /** Publishing shows the server's reason when it says no, so this one reports errors. */
 export const publishLevel = async (req: PublishRequest): Promise<{ ok: PublishResponse } | { error: string }> => {
@@ -120,5 +122,25 @@ export const fetchWeeklyBoard = (): Promise<LeaderboardResponse | null> => call<
 export const postModeRun = (mode: string, index: number, log: InputLog, power: Power | null): Promise<ModeRunResponse | null> =>
   call<ModeRunResponse>('/api/modes/run', 'modeRun', { method: 'POST', body: JSON.stringify({ mode, index, log, power }) });
 
-export const fetchModeBoard = (mode: string, index: number): Promise<LeaderboardResponse | null> =>
-  call<LeaderboardResponse>(`/api/modes/leaderboard?mode=${encodeURIComponent(mode)}&index=${index}`, 'leaderboard');
+export const fetchModeBoard = (mode: string, index: number, open = false): Promise<LeaderboardResponse | null> =>
+  call<LeaderboardResponse>(`/api/modes/leaderboard?mode=${encodeURIComponent(mode)}&index=${index}${open ? '&board=open' : ''}`, 'leaderboard');
+
+// ---------------------------------------------------------------- watch a run
+
+export type WatchRef =
+  | { kind: 'daily' }
+  | { kind: 'weekly' }
+  | { kind: 'endless'; open: boolean }
+  | { kind: 'mode'; mode: string; index: number; open: boolean }
+  | { kind: 'level'; id: string; open: boolean };
+
+export const fetchWatch = (ref: WatchRef, user: string): Promise<WatchResponse | null> => {
+  const q = new URLSearchParams({ kind: ref.kind, user });
+  if ('open' in ref && ref.open) q.set('open', '1');
+  if (ref.kind === 'mode') {
+    q.set('mode', ref.mode);
+    q.set('index', String(ref.index));
+  }
+  if (ref.kind === 'level') q.set('id', ref.id);
+  return call<WatchResponse>(`/api/watch?${q.toString()}`, 'watch');
+};

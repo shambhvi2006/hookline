@@ -53,7 +53,7 @@ import { fetchEndless, fetchToday, fetchWeekly, postEndlessRun, postLevelRun, po
 import { levelStars, loadStars, recordDailyStars, recordLevelStars } from '../game/stars';
 import { applyCoins, equippedPower, loadWallet } from '../game/wallet';
 import { POWER_INFO } from '../../shared/wallet';
-import type { CoinsInfo, WeeklyResponse } from '../../shared/api';
+import type { CoinsInfo, WatchResponse, WeeklyResponse } from '../../shared/api';
 import type { EndlessResponse, TodayResponse } from '../../shared/api';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
@@ -236,7 +236,7 @@ export class Play extends Phaser.Scene {
   private week = weekOf(todayUTC());
   private others: OtherGhost[] = [];
   private runId = 0;
-  private lastRun: { id: number; res: { rank: number | null; players: number } | null; pending: boolean } | null = null;
+  private lastRun: { id: number; res: { rank: number | null; players: number; ranked?: boolean; openRank?: number | null } | null; pending: boolean } | null = null;
   private target: PlayTarget = { kind: 'daily' };
   private recordKey: string | null = null;
   private hideArt = false;
@@ -291,13 +291,24 @@ export class Play extends Phaser.Scene {
   private timeScale = 1;
   private learned = { hold: 0, release: 0, hop: 0 };
   private promptCued: Prompt = null;
+  /** watching someone's run from a board: inputs come from their log, nothing is saved */
+  private watch: (WatchResponse & { rank?: number }) | null = null;
+  private watchIdx = 0;
+  private watchIn: { hold: boolean; choice: Choice } = { hold: false, choice: 'auto' };
+  private watchText!: Phaser.GameObjects.Text;
+  /** release feedback (PERFECT / GOOD / EARLY / LATE) */
+  private releaseText!: Phaser.GameObjects.Text;
+  private releaseAt = -9999;
+  private perfects = 0;
+  private perfectRun = 0;
 
   constructor() {
     super('Play');
   }
 
-  create(data?: { target?: PlayTarget }): void {
+  create(data?: { target?: PlayTarget; watch?: WatchResponse & { rank?: number } }): void {
     this.live = false;
+    this.watch = data?.watch ?? null;
     if (data?.target) setTarget(data.target);
     this.target = getTarget();
     if (!hasSeenHowTo() && this.target.kind !== 'tutorial') {
@@ -404,6 +415,8 @@ export class Play extends Phaser.Scene {
     this.dark = this.makeDarkness();
     this.bestTag = text(11, THEME.gold, '800').setOrigin(0.5, 1);
     this.flowText = text(20, '#7cf7d4', '800').setOrigin(0.5, 0);
+    this.releaseText = text(17, '#7cf7d4', '800').setOrigin(0.5, 0);
+    this.watchText = text(14, '#0b0e1c', '800').setOrigin(0.5, 1).setAlign('center').setPadding(16, 10, 16, 10).setBackgroundColor('#ffd84a').setShadow(0, 0, '#000', 0);
     this.shareBtn = text(16, '#0b0e1c', '800')
       .setOrigin(0.5, 0)
       .setPadding(22, 13, 22, 13)
@@ -453,6 +466,8 @@ export class Play extends Phaser.Scene {
       this.muteBtn,
       this.shareBtn,
       this.flowText,
+      this.releaseText,
+      this.watchText,
       this.serverText,
       ...this.tagTexts,
       this.starText,
@@ -488,7 +503,7 @@ export class Play extends Phaser.Scene {
     });
     this.onResize();
     this.resetRun();
-    this.mode = 'ready';
+    this.mode = this.watch ? 'run' : 'ready';
     this.snapCamera();
     this.live = true;
     void this.loadServer();
@@ -615,6 +630,7 @@ export class Play extends Phaser.Scene {
 
   private canShare(): boolean {
     const tg = this.target;
+    if (this.watch) return false;
     if (tg.kind === 'daily') return this.mode === 'won' && !!this.server?.username;
     if (tg.kind === 'endless') return this.mode === 'dead' && !!this.endlessServer?.username && this.record.bestMaxX > 0;
     return false;
@@ -778,6 +794,10 @@ export class Play extends Phaser.Scene {
   }
 
   private press(c: Choice): void {
+    if (this.watch) {
+      this.stopWatching();
+      return;
+    }
     this.choice = c;
     if (this.mode === 'ready') {
       this.mode = 'run';
@@ -794,11 +814,30 @@ export class Play extends Phaser.Scene {
     }
   }
 
+  /** Back to your own runs on the same course. */
+  private stopWatching(): void {
+    this.watch = null;
+    this.resetRun();
+    this.mode = 'ready';
+    this.endedAt = this.time.now;
+    this.snapCamera();
+  }
+
+  /** The look drawn for the player: yours, or the watched player's. */
+  private runLook(): Look {
+    return this.watch ? this.viewLook(this.watch.look, this.watch.username) : this.look;
+  }
+
   // ---------------------------------------------------------------- run lifecycle
 
   private resetRun(): void {
     const tg = this.target;
-    this.runPower = tg.kind === 'endless' || tg.kind === 'level' || tg.kind === 'mode' ? equippedPower() : null;
+    this.runPower = this.watch ? this.watch.power : tg.kind === 'endless' || tg.kind === 'level' || tg.kind === 'mode' ? equippedPower() : null;
+    this.watchIdx = 0;
+    this.watchIn = { hold: false, choice: 'auto' };
+    this.releaseAt = -9999;
+    this.perfects = 0;
+    this.perfectRun = 0;
     this.p = newPlayer(this.course, this.runPower);
     this.prev = { x: this.p.x, y: this.p.y };
     this.acc = 0;
@@ -824,6 +863,15 @@ export class Play extends Phaser.Scene {
 
   private endRun(): void {
     const p = this.p;
+    if (this.watch) {
+      // someone else's run: nothing is recorded or submitted
+      this.endedAt = this.time.now;
+      this.mode = p.finished ? 'won' : 'dead';
+      setWind(0);
+      if (p.finished) sfx.finish();
+      else sfx.crash();
+      return;
+    }
     this.shareState = 'idle';
     this.endedAt = this.time.now;
     this.record.attempts++;
@@ -943,11 +991,22 @@ export class Play extends Phaser.Scene {
       while (this.acc >= DT) {
         this.acc -= DT;
         this.prev = { x: this.p.x, y: this.p.y };
-        const hold = this.holding;
-        this.recorder.record(this.p.tick + 1, hold, this.choice);
+        let hold = this.holding;
+        if (this.watch) {
+          const log = this.watch.log;
+          while (this.watchIdx < log.length && log[this.watchIdx]!.t <= this.p.tick + 1) {
+            const ev = log[this.watchIdx++]!;
+            this.watchIn = { hold: ev.hold, choice: ev.choice };
+          }
+          hold = this.watchIn.hold;
+          this.choice = this.watchIn.choice;
+        } else this.recorder.record(this.p.tick + 1, hold, this.choice);
         this.endless?.ensure(this.p.x); // normally already built ahead (streamEndless)
         const was = { hook: this.p.hook, roof: this.p.onRoof, dashes: this.p.dashes, saves: this.p.saves, color: this.p.color };
+        const hookBefore = this.p.hook >= 0 ? this.course.hooks[this.p.hook] : undefined;
+        const at = { x: this.p.x, y: this.p.y, vx: this.p.vx, vy: this.p.vy, tick: this.p.tick };
         step(this.course, this.p, { hold, choice: this.choice });
+        if (hookBefore && this.p.hook === -1 && !this.p.dead && !this.p.finished && !hold) this.rateRelease(hookBefore, at);
         this.tickSounds(was);
         this.checkNearMiss();
         this.checkSplits();
@@ -1770,7 +1829,7 @@ export class Play extends Phaser.Scene {
 
     // trail, rope, player
     const speed01 = clamp(Math.hypot(p.vx, p.vy) / MAX_SPEED, 0, 1);
-    drawTrail(g, this.look, this.trail, speed01);
+    drawTrail(g, this.runLook(), this.trail, speed01);
     const hook = c.hooks[p.hook];
     const hookPt = hook ? { x: hookX(hook, tick), y: hook.y } : null;
     if (hookPt && this.mode === 'run') {
@@ -1779,7 +1838,7 @@ export class Play extends Phaser.Scene {
         const k = Math.min(1, (this.flow - 2) / 8);
         g.lineStyle(7 + k * 5, 0x7cf7d4, 0.12 + k * 0.18).lineBetween(pos.x, pos.y, hookPt.x, hookPt.y);
       }
-      drawRope(g, this.look, pos, hookPt);
+      drawRope(g, this.runLook(), pos, hookPt);
     }
 
     if (this.mode === 'dead') {
@@ -1798,7 +1857,7 @@ export class Play extends Phaser.Scene {
         ? Math.atan2(hookPt.x - pos.x, pos.y - hookPt.y)
         : clamp(p.vx / 1400, -0.45, 0.45) + clamp(p.vy / 2400, -0.3, 0.3) * Math.sign(p.vx || 1);
       this.tilt = lerp(this.tilt, target, 1 - Math.exp(-dt * (hookPt ? 30 : 8)));
-      drawSwinger(g, this.look, pos.x, pos.y, { tilt: this.tilt, facing: p.vx >= 0 ? 1 : -1, holding: !!hookPt, t: now }, FIGURE_SCALE);
+      drawSwinger(g, this.runLook(), pos.x, pos.y, { tilt: this.tilt, facing: p.vx >= 0 ? 1 : -1, holding: !!hookPt, t: now }, FIGURE_SCALE);
       if (p.color >= 0) {
         // your colour: an aura and its shape above your head
         const col = GATE_COLORS[p.color] ?? 0xffffff;
@@ -2212,6 +2271,8 @@ export class Play extends Phaser.Scene {
       this.msg2.setVisible(false);
       if (this.totalAttempts < HINT_ATTEMPTS && this.target.kind !== 'tutorial') this.drawHints(pos);
     }
+    this.drawWatch(w, h);
+    this.drawRelease(w);
     this.drawCoach(pos);
     const share = this.canShare();
     this.shareBtn.setVisible(share);
@@ -2226,13 +2287,83 @@ export class Play extends Phaser.Scene {
     }
   }
 
+  /** Watching a board run: who it is, and what to do when it ends. */
+  private drawWatch(w: number, h: number): void {
+    const wt = this.watch;
+    this.watchText.setVisible(!!wt);
+    if (!wt) return;
+    const pw = wt.power ? `  ·  ${POWER_INFO[wt.power.id].icon} ${POWER_INFO[wt.power.id].name}` : '';
+    const who = `u/${wt.username}${wt.rank ? `  #${wt.rank}` : ''}${pw}`;
+    this.watchText
+      .setText(this.mode === 'run' ? `▶ WATCHING ${who}\ntap to stop` : `▶ ${who}`)
+      .setWordWrapWidth(w - 48)
+      .setPosition(w / 2, h - 24);
+    if (this.mode === 'run') return;
+    const p = this.p;
+    const e = this.endless;
+    this.msg.setScale(1).setText(e ? `${metres(p.maxX)} m` : p.finished ? `${fmt(p.tick - p.stars * STAR_BONUS_TICKS)}s` : 'Crashed').setVisible(true);
+    const vs = !e && p.finished && this.daily.parTicks ? `\n${fmt(p.tick)}s${p.stars ? ` − ${p.stars}★` : ''} · ${this.perfects} perfect release${this.perfects === 1 ? '' : 's'}` : '';
+    this.msg2.setText(`u/${wt.username}'s run${vs}\nTap to try it yourself`).setVisible(true);
+    this.shareBtn.setVisible(false);
+  }
+
+  /**
+   * How good a release was: the rope angle past straight-down on the forward upswing. Around
+   * 36–53° throws you far and fast (the solver's par runs let go at ~44° almost every time);
+   * earlier is flat, later is a high lob. Client-only feedback: it never changes the run.
+   */
+  private rateRelease(h: Course['hooks'][number], at: { x: number; y: number; vx: number; vy: number; tick: number }): void {
+    if (this.target.kind === 'tutorial') return;
+    const speed = Math.hypot(at.vx, at.vy);
+    if (speed < 260) return; // a dangle or a let-go on a roof: nothing to rate
+    const hx = hookX(h, at.tick);
+    const angle = Math.atan2(at.x - hx, at.y - h.y); // 0 = straight down, + = ahead of the hook
+    const rising = at.vy < 0 && at.vx > 0;
+    let label: string;
+    let color: string;
+    if (!rising || angle < 0.35) {
+      label = 'EARLY';
+      color = THEME.hudMuted;
+      this.perfectRun = 0;
+    } else if (angle > 1.2) {
+      label = 'LATE';
+      color = THEME.hudMuted;
+      this.perfectRun = 0;
+    } else if (angle >= 0.62 && angle <= 0.92) {
+      this.perfects++;
+      this.perfectRun++;
+      label = this.perfectRun >= 2 ? `PERFECT ×${this.perfectRun}` : 'PERFECT';
+      color = '#7cf7d4';
+      if (!this.watch) sfx.perfect(this.perfectRun);
+    } else {
+      label = 'GOOD';
+      color = THEME.hud;
+      this.perfectRun = 0;
+    }
+    this.releaseText.setText(label).setColor(color);
+    this.releaseAt = this.time.now;
+  }
+
+  private drawRelease(w: number): void {
+    const age = this.time.now - this.releaseAt;
+    const on = this.mode === 'run' && age < 650;
+    this.releaseText.setVisible(on);
+    if (!on) return;
+    const t = age / 650;
+    const pop = REDUCED_MOTION ? 1 : 1 + 0.25 * Math.max(0, 1 - age / 120);
+    this.releaseText.setAlpha(t < 0.7 ? 1 : 1 - (t - 0.7) / 0.3).setScale(pop).setPosition(w / 2, this.flowText.visible ? 124 : 100);
+  }
+
   // ---------------------------------------------------------------- events, levels, effects
 
   private rankLine(): string {
     const tg = this.target;
     if (tg.kind === 'test') return '';
+    const powered = (r: { ranked?: boolean; openRank?: number | null }): string =>
+      `⚡ #${r.openRank ?? '–'} with powers · fair board is power-free · `;
     if (tg.kind === 'mode') {
       const r = this.lastRun?.res;
+      if (r?.ranked === false) return powered(r);
       return r && 'rank' in r && r.rank ? `rank #${r.rank} of ${r.players} · ` : '';
     }
     const user =
@@ -2250,6 +2381,7 @@ export class Play extends Phaser.Scene {
     const r = this.lastRun;
     if (!r || r.pending) return 'checking your run… · ';
     if (!r.res) return "couldn't save this run · ";
+    if (r.res.ranked === false) return powered(r.res);
     return r.res.rank ? `rank #${r.res.rank} of ${r.res.players} · ` : '';
   }
 

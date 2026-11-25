@@ -20,6 +20,9 @@ const K = {
   stats: (week: string) => `wstats:${week}`,
 };
 
+/** The stored run behind a board row (for watching it). */
+export const weeklyBestKey = (now: Date, user: string): string => K.best(weekOf(dayOf(now)), user);
+
 const cache = new Map<string, DailyCourse>();
 export const bossFor = (week: string): DailyCourse => {
   let c = cache.get(week);

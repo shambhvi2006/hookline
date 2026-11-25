@@ -1,8 +1,10 @@
 import * as Phaser from 'phaser';
 import { lp, uiCamera, vh, vw } from '../game/view';
 import type { LeaderboardResponse, LeaderboardRow } from '../../shared/api';
+import { POWER_INFO } from '../../shared/wallet';
 import { DEFAULT_LOOK } from '../../shared/swinger';
-import { fetchEndlessBoard, fetchLeaderboard, fetchLevelBoard, fetchModeBoard, fetchWeeklyBoard, reportArt } from '../game/api';
+import { fetchEndlessBoard, fetchLeaderboard, fetchLevelBoard, fetchModeBoard, fetchWatch, fetchWeeklyBoard, reportArt } from '../game/api';
+import type { WatchRef } from '../game/api';
 import { MODE_INFO, bossName, isModeId, weekOf } from '../../shared/sim';
 import type { ModeId } from '../../shared/sim';
 import { hideArtist, loadHiddenArtists, loadHideArt, saveHideArt } from '../game/storage';
@@ -32,12 +34,20 @@ export class Leaderboard extends Phaser.Scene {
   private hiddenArtists: string[] = [];
   /** ⚑ report buttons, one per row (null where there's no drawing to report) */
   private flags: (Phaser.GameObjects.Text | null)[] = [];
+  /** boards that allow powers: false = fair (power-free runs only), true = with powers */
+  private open = false;
+  private tabs: Phaser.GameObjects.Text[] = [];
+  private watching: string | null = null;
+  private watchFail = '';
 
   constructor() {
     super('Leaderboard');
   }
 
-  create(data?: { levelId?: string; endless?: boolean; weekly?: boolean; mode?: string; index?: number }): void {
+  create(data?: { levelId?: string; endless?: boolean; weekly?: boolean; mode?: string; index?: number; open?: boolean }): void {
+    this.open = data?.open === true;
+    this.watching = null;
+    this.watchFail = '';
     this.levelId = data?.levelId ?? null;
     this.endless = data?.endless === true;
     this.weekly = data?.weekly === true;
@@ -70,6 +80,7 @@ export class Leaderboard extends Phaser.Scene {
     this.sub = text(13, THEME.hudMuted, '600');
     this.back = text(16, '#0b0e1c', '800').setText('◀ Back').setPadding(20, 12, 20, 12).setBackgroundColor('#ffd84a').setDepth(5);
     this.hideBtn = text(13, THEME.hud, '700').setPadding(12, 10, 12, 10).setBackgroundColor('#2a2f6a').setDepth(5);
+    this.tabs = ['⚖ FAIR', '⚡ WITH POWERS'].map((t) => text(13, THEME.hud, '800').setText(t).setPadding(14, 12, 14, 12).setDepth(5).setVisible(false));
 
     this.input.on('pointerdown', (raw: Phaser.Input.Pointer) => {
       const p = lp(raw);
@@ -90,6 +101,14 @@ export class Leaderboard extends Phaser.Scene {
         this.report(flag);
         return;
       }
+      const tab = this.tabs.findIndex((t) => t.visible && t.getBounds().contains(p.x, p.y));
+      if (tab >= 0) {
+        if ((tab === 1) !== this.open) {
+          sfx.click();
+          this.scene.restart({ levelId: this.levelId ?? undefined, endless: this.endless, weekly: this.weekly, mode: this.modeRef?.mode, index: this.modeRef?.index, open: tab === 1 });
+        }
+        return;
+      }
       if (this.back.getBounds().contains(p.x, p.y)) {
         sfx.click();
         this.scene.start('Play');
@@ -97,6 +116,9 @@ export class Leaderboard extends Phaser.Scene {
       else if (this.hideBtn.getBounds().contains(p.x, p.y)) {
         this.hideArt = !this.hideArt;
         saveHideArt(this.hideArt);
+      } else {
+        const row = this.rowAt(p.y);
+        if (row) this.watch(row);
       }
     });
     this.input.keyboard?.on('keydown-ESC', () => this.scene.start('Play'));
@@ -105,11 +127,52 @@ export class Leaderboard extends Phaser.Scene {
     this.layout();
 
     const m = this.modeRef;
-    void (this.levelId ? fetchLevelBoard(this.levelId) : this.endless ? fetchEndlessBoard() : this.weekly ? fetchWeeklyBoard() : m ? fetchModeBoard(m.mode, m.index) : fetchLeaderboard()).then((d) => {
+    const o = this.open;
+    void (this.levelId ? fetchLevelBoard(this.levelId, o) : this.endless ? fetchEndlessBoard(o) : this.weekly ? fetchWeeklyBoard() : m ? fetchModeBoard(m.mode, m.index, o) : fetchLeaderboard()).then((d) => {
       if (!this.scene.isActive()) return;
       this.board = d;
       this.status = d ? 'ready' : 'offline';
       this.buildRows();
+      this.layout();
+    });
+  }
+
+  /** The row under a tap (list area only). */
+  private rowAt(y: number): LeaderboardRow | null {
+    if (this.status !== 'ready' || y < this.listTop() || y > this.listBottom()) return null;
+    const n = this.rows().length;
+    const all = this.allRows();
+    for (let i = 0; i < all.length; i++) {
+      const top = this.listTop() + i * ROW_H - this.scroll + (i >= n ? 12 : 0);
+      if (y >= top && y < top + ROW_H) return all[i] ?? null;
+    }
+    return null;
+  }
+
+  private watchRef(): WatchRef {
+    const open = this.open;
+    if (this.levelId) return { kind: 'level', id: this.levelId, open };
+    if (this.endless) return { kind: 'endless', open };
+    if (this.weekly) return { kind: 'weekly' };
+    if (this.modeRef) return { kind: 'mode', mode: this.modeRef.mode, index: this.modeRef.index, open };
+    return { kind: 'daily' };
+  }
+
+  /** Loads that player's run and plays it back on the same course. */
+  private watch(row: LeaderboardRow): void {
+    if (this.watching) return;
+    sfx.click();
+    this.watching = row.username;
+    this.watchFail = '';
+    void fetchWatch(this.watchRef(), row.username).then((w) => {
+      if (!this.scene.isActive()) return;
+      this.watching = null;
+      if (!w) {
+        this.watchFail = `Couldn't load u/${row.username}'s run.`;
+        return;
+      }
+      const look = this.hideArt || this.hiddenArtists.includes(w.username) ? (w.look ? { ...w.look, useArt: false } : null) : w.look;
+      this.scene.start('Play', { watch: { ...w, look, rank: row.rank } });
     });
   }
 
@@ -151,7 +214,7 @@ export class Leaderboard extends Phaser.Scene {
       const mine = r.username === me?.username;
       this.rowTexts.push([
         mk(18, r.rank <= 3 ? THEME.gold : THEME.hud, '800').setText(`${r.rank}`).setOrigin(0.5),
-        mk(15, mine ? THEME.gold : THEME.hud, '800').setText(r.username).setOrigin(0, 0.5),
+        mk(15, mine ? THEME.gold : THEME.hud, '800').setText(r.power ? `${r.username} ${POWER_INFO[r.power.id].icon}${r.power.level}` : r.username).setOrigin(0, 0.5),
         mk(16, THEME.hud, '800').setText(this.endless ? `${r.score} m` : `${fmt(r.score)}s`).setOrigin(1, 0.5),
         mk(12, THEME.gold, '700').setText(r.stars ? `★${r.stars}` : '').setOrigin(1, 0.5),
       ]);
@@ -169,8 +232,10 @@ export class Leaderboard extends Phaser.Scene {
     this.layout();
   }
 
+  /** below the subtitle (and the fair / with-powers tabs) */
+  private headY = 96;
   private listTop(): number {
-    return 96;
+    return this.headY + (this.board?.boards ? 52 : 4);
   }
   private listBottom(): number {
     return vh(this) - 76;
@@ -188,6 +253,15 @@ export class Leaderboard extends Phaser.Scene {
     this.title.setPosition(16, 16);
     this.back.setPosition(16, h - 16 - this.back.height);
     this.hideBtn.setPosition(w - 16 - this.hideBtn.width, h - 16 - this.hideBtn.height);
+    let x = 16;
+    this.tabs.forEach((t, i) => {
+      const on = (i === 1) === this.open;
+      t.setVisible(!!this.board?.boards)
+        .setBackgroundColor(on ? '#ffd84a' : '#2a2f6a')
+        .setColor(on ? '#0b0e1c' : THEME.hud)
+        .setPosition(x, this.headY);
+      x += t.width + 8;
+    });
   }
 
   override update(time: number): void {
@@ -199,9 +273,20 @@ export class Leaderboard extends Phaser.Scene {
     g.fillGradientStyle(THEME.skyTop, THEME.skyTop, THEME.skyBottom, THEME.skyBottom, 1).fillRect(0, 0, w, h);
 
     const d = this.board;
+    const hint = this.watching
+      ? `Loading u/${this.watching}'s run…`
+      : this.watchFail ||
+        (d?.boards === 'fair'
+          ? 'Fair board: runs without powers only, so the best swinger wins. Tap a player to watch their run.'
+          : d?.boards === 'open'
+            ? 'With powers: any run counts (⚡ = power used). Tap a player to watch their run.'
+            : d && d.rows.length
+              ? 'Tap a player to watch their run.'
+              : '');
     this.sub
       .setText(
-        this.status === 'loading'
+        (hint ? `${hint}\n` : '') +
+        (this.status === 'loading'
           ? 'Loading…'
           : this.status === 'offline'
             ? "Can't reach the server right now. Play on Reddit to see the board."
@@ -213,10 +298,15 @@ export class Leaderboard extends Phaser.Scene {
               ? `${d.level.name} by u/${d.level.creator} · ${d.players} ${d.players === 1 ? 'player has' : 'players have'} cleared it`
               : d && d.players
                 ? `${d.players} ${d.players === 1 ? 'player has' : 'players have'} finished today · stars count −0.5 s each`
-                : 'No one has finished today yet. Be the first on the board!',
+                : 'No one has finished today yet. Be the first on the board!'),
       )
       .setPosition(16, 52)
       .setWordWrapWidth(w - 32);
+    const headY = Math.round(52 + this.sub.height + 8);
+    if (headY !== this.headY) {
+      this.headY = headY;
+      this.layout();
+    }
     this.hideBtn.setText(this.hideArt ? "Show players' drawings" : "Hide players' drawings");
     this.hideBtn.setX(w - 16 - this.hideBtn.width);
 

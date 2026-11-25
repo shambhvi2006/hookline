@@ -6,15 +6,19 @@ import { LEVELS_PER_MODE, isModeId, modeLevel, starsFor } from '../sim/modes.ts'
 import type { ModeId } from '../sim/modes.ts';
 import { isValidLog, replayCourse } from '../sim/replay.ts';
 import type { KV } from './kv.ts';
-import { RunRejected, WORLD_ID, markLive, parseBest, readBoard } from './service.ts';
+import { RunRejected, WORLD_ID, markLive, rankOn, readBoard, recordBest } from './service.ts';
 import { ownedPower, payFor } from './wallet.ts';
 
 export const MAX_MODE_ATTEMPTS = 5000; // per player per level
 
 const K = {
   stars: (user: string) => `stars:${user}`,
+  /** open board: any run, powers included */
   best: (mode: string, i: number, user: string) => `mbest:${mode}:${i}:${user}`,
   board: (mode: string, i: number) => `mlb:${mode}:${i}`,
+  /** fair board: power-free runs only (the default board) */
+  fairBest: (mode: string, i: number, user: string) => `mbestf:${mode}:${i}:${user}`,
+  fairBoard: (mode: string, i: number) => `mlbf:${mode}:${i}`,
   attempts: (mode: string, i: number) => `matt:${mode}:${i}`,
 };
 
@@ -68,14 +72,9 @@ export const submitModeRun = async (kv: KV, user: string, body: unknown, now: Da
   if (newStars > 0) await kv.hSet(K.stars(user), field, String(stars));
 
   if (r.finished) {
-    const prev = parseBest(await kv.get(K.best(mode, index, user)));
-    if (!prev || r.ticks < prev.score) {
-      const best: BestRun = { score: r.ticks, ticks: r.ticks, stars: 0, log, power };
-      await kv.set(K.best(mode, index, user), JSON.stringify(best));
-      await kv.zAdd(K.board(mode, index), user, r.ticks);
-    }
+    const best: BestRun = { score: r.ticks, ticks: r.ticks, stars: 0, log, power };
+    await recordBest(kv, user, best, r.ticks, (prev) => r.ticks < prev.score, keysFor(mode, index, user, true), keysFor(mode, index, user, false));
   }
-  const rank = await kv.zRank(K.board(mode, index), user);
   const coins = await payFor(kv, user, now, { kind: 'mode', newStars });
   const all = summarize(await kv.hGetAll(K.stars(user)));
   return {
@@ -89,13 +88,24 @@ export const submitModeRun = async (kv: KV, user: string, body: unknown, now: Da
     best: Math.max(stars, prevStars),
     newStars,
     total: all.total,
-    rank: rank === undefined ? null : rank + 1,
-    players: await kv.zCard(K.board(mode, index)),
+    rank: await rankOn(kv, K.fairBoard(mode, index), user),
+    players: await kv.zCard(K.fairBoard(mode, index)),
+    ranked: !power,
+    openRank: await rankOn(kv, K.board(mode, index), user),
   };
 };
 
-export const getModeBoard = async (kv: KV, user: string | null, body: unknown): Promise<LeaderboardResponse> => {
+const keysFor = (mode: string, i: number, user: string, open: boolean) =>
+  open ? { board: K.board(mode, i), best: K.best(mode, i, user) } : { board: K.fairBoard(mode, i), best: K.fairBest(mode, i, user) };
+
+/** The stored run behind a board row (for watching it). */
+export const modeBestKey = (body: unknown, user: string, open: boolean): string => {
   const { mode, index } = levelOf(body);
-  const b = await readBoard(kv, user, K.board(mode, index), (u) => K.best(mode, index, u));
-  return { type: 'leaderboard', day: '', ...b, mode: { mode, index } };
+  return keysFor(mode, index, user, open).best;
+};
+
+export const getModeBoard = async (kv: KV, user: string | null, body: unknown, open = false): Promise<LeaderboardResponse> => {
+  const { mode, index } = levelOf(body);
+  const b = await readBoard(kv, user, open ? K.board(mode, index) : K.fairBoard(mode, index), (u) => keysFor(mode, index, u, open).best);
+  return { type: 'leaderboard', day: '', ...b, mode: { mode, index }, boards: open ? 'open' : 'fair' };
 };

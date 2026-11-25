@@ -311,6 +311,45 @@ export const readBoard = async (
   return { rows, me, players: await kv.zCard(boardKey) };
 };
 
+/** Board keys: the run that holds a place (`best`) and the sorted set (`board`). */
+export type BoardKeys = { board: string; best: string };
+
+/**
+ * Saves a run as your best where it beats the old one. Every run counts on the open board
+ * ("with powers"); only power-free runs count on the fair board, so a bought power can never
+ * outrank a better swinger. Returns whether it was a new personal best on the open board.
+ */
+export const recordBest = async (
+  kv: KV,
+  user: string,
+  run: BestRun,
+  sortScore: number,
+  better: (prev: BestRun) => boolean,
+  open: BoardKeys,
+  fair: BoardKeys,
+  parse: (s: string | undefined | null) => BestRun | null = parseBest,
+): Promise<boolean> => {
+  const save = async (k: BoardKeys): Promise<boolean> => {
+    const prev = parse(await kv.get(k.best));
+    if (prev && !better(prev)) return false;
+    await kv.set(k.best, JSON.stringify(run));
+    await kv.zAdd(k.board, user, sortScore);
+    return true;
+  };
+  const newBest = await save(open);
+  if (!run.power) await save(fair);
+  return newBest;
+};
+
+/** Rank on a board (1-based) or null. */
+export const rankOn = async (kv: KV, board: string, user: string): Promise<number | null> => {
+  const r = await kv.zRank(board, user);
+  return r === undefined ? null : r + 1;
+};
+
+/** The stored run behind a daily board row (for watching it). */
+export const dailyBestKey = (now: Date, user: string): string => K.best(dayOf(now), user);
+
 export const getLeaderboard = async (kv: KV, user: string | null, now: Date, limit = 50): Promise<LeaderboardResponse> => {
   const day = dayOf(now);
   const b = await readBoard(kv, user, K.board(day), (u) => K.best(day, u), limit);

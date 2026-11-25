@@ -168,3 +168,8 @@ Works on mobile + desktop, no console errors, deterministic sim tests pass, and 
 
 ## Feel (Nov 25)
 - `buzz()` in sfx.ts: short vibration on crash, star, cat, shield save, new best (Android; off when muted or reduced motion). Menu scenes fade in (160 ms); Play doesn't (instant restarts).
+
+## Fair boards, watch, release feedback (Nov 25)
+- Boards that allow powers (modes, endless, community levels) come in two: fair (power-free runs only, default; ghosts and `rank` come from it) and open ("with powers", any run). Keys: `mlbf/mbestf`, `elbf/ebestf`, `lvlbf/lvbestf` (fair) next to the old open keys. `recordBest` in service.ts writes both. Run responses carry `ranked` (false = power run) and `openRank`. Daily and boss boards are power-free already.
+- GET /api/watch?kind&user[&open&mode&index&id] (shared/service/watch.ts) returns the stored run behind a board row. Leaderboard: tap a row → Play `{ watch }` plays the log back (nothing recorded or submitted); tap to stop.
+- Release feedback (client only): rope angle past vertical at let-go → PERFECT (0.62–0.92 rad; par runs release at ~0.76) / GOOD / EARLY / LATE, PERFECT ×n streak with a soft sound.

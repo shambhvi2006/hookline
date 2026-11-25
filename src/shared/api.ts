@@ -58,6 +58,9 @@ export type ModeRunResponse = {
   total: number;
   rank: number | null;
   players: number;
+  /** false when the run used a power: it only counts on the open ("with powers") board; `rank` is the fair board */
+  ranked?: boolean;
+  openRank?: number | null;
 };
 
 // ---------------------------------------------------------------- weekly boss
@@ -121,7 +124,15 @@ export type LeaderboardResponse = {
   weekly?: { week: string; name: string };
   /** a mode level's board */
   mode?: { mode: string; index: number };
+  /**
+   * Boards where powers are allowed come in two: 'fair' (power-free runs only, the default)
+   * and 'open' (any run). Absent on power-free boards (daily, boss).
+   */
+  boards?: 'fair' | 'open';
 };
+
+/** A stored run behind a board row, to watch it play back. */
+export type WatchResponse = { type: 'watch'; username: string; score: number; ticks: number; stars: number; log: InputLog; power: Power | null; look: Look | null };
 
 // ---------------------------------------------------------------- endless
 
@@ -151,6 +162,9 @@ export type EndlessRunResponse = {
   best: number | null;
   rank: number | null;
   players: number;
+  /** false when the run used a power: it only counts on the open ("with powers") board; `rank` is the fair board */
+  ranked?: boolean;
+  openRank?: number | null;
 };
 
 export type LookResponse = { type: 'look'; look: Look | null };
@@ -198,6 +212,9 @@ export type LevelRunResponse = {
   newBest: boolean;
   rank: number | null;
   players: number;
+  /** false when the run used a power: it only counts on the open ("with powers") board; `rank` is the fair board */
+  ranked?: boolean;
+  openRank?: number | null;
   stats: LevelStats;
 };
 
