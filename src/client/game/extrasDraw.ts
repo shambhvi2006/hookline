@@ -1,6 +1,7 @@
 import type * as Phaser from 'phaser';
 import { MOVER_RADIUS, dropRect, fanAngle, moverPos } from '../../shared/sim';
-import type { Drop, Mover, Pickup, Twist, Wind } from '../../shared/sim';
+import { GATE_W, VIEW_H } from '../../shared/sim';
+import type { Drop, Flood, Gate, Mover, Pickup, Twist, Wind } from '../../shared/sim';
 import { fillPoly } from './swingerDraw';
 
 type G = Phaser.GameObjects.Graphics;
@@ -170,4 +171,92 @@ export const drawDrop = (g: G, d: Drop, trigTick: number, tick: number, t: numbe
   g.lineStyle(2.5, 0xff6ec7, flick).strokeRoundedRect(r.x + 3, r.y + 3, r.w - 6, r.h - 6, 3);
   g.fillStyle(0xff6ec7, flick * 0.9).fillRect(r.x + 8, r.y + 14, r.w - 16, 4).fillRect(r.x + 8, r.y + 26, r.w - 20, 4);
   g.fillStyle(0x2fe0b0, flick * 0.9).fillRect(r.x + 8, r.y + 40, r.w - 24, 4);
+};
+
+// ---------------------------------------------------------------- colour gates, floods, paint, cats
+
+/** Gate colours, each with its own shape so colour is never the only cue: ● coral, ▲ sky, ■ sun. */
+export const GATE_COLORS = [0xff5a5f, 0x1fb6ff, 0xffd84a] as const;
+export const GATE_SHAPES = ['●', '▲', '■'] as const;
+
+export const drawColorShape = (g: G, c: number, x: number, y: number, r: number, alpha = 1, fill = GATE_COLORS[c] ?? 0xffffff): void => {
+  g.fillStyle(fill, alpha);
+  if (c === 0) g.fillCircle(x, y, r);
+  else if (c === 1) g.fillTriangle(x, y - r * 1.1, x - r, y + r * 0.75, x + r, y + r * 0.75);
+  else g.fillRect(x - r * 0.85, y - r * 0.85, r * 1.7, r * 1.7);
+};
+
+/** A gate: a wall of light in its colour, with its shape repeated down it. Your colour = see-through. */
+export const drawGate = (g: G, gate: Gate, yourColor: number, top: number, bottom: number, t: number): void => {
+  const col = GATE_COLORS[gate.color] ?? 0xffffff;
+  const open = yourColor === gate.color;
+  const y0 = Math.max(gate.y, top);
+  const y1 = Math.min(gate.y + gate.h, bottom);
+  const cx = gate.x + GATE_W / 2;
+  if (open) {
+    for (let y = y0 - ((y0 % 24) + 24) % 24; y < y1; y += 24) g.fillStyle(col, 0.35).fillRect(gate.x + GATE_W / 2 - 1.5, y, 3, 12);
+  } else {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 5 + gate.x);
+    g.fillStyle(col, 0.12 + pulse * 0.08).fillRect(gate.x - 10, y0, GATE_W + 20, y1 - y0);
+    g.fillStyle(col, 0.85).fillRect(gate.x, y0, GATE_W, y1 - y0);
+    g.fillStyle(0xffffff, 0.35).fillRect(gate.x + 2, y0, 2, y1 - y0);
+  }
+  const step = 70;
+  for (let y = Math.ceil(y0 / step) * step; y < y1; y += step) {
+    g.fillStyle(0x0b0e1c, open ? 0.4 : 0.9).fillCircle(cx, y, 9);
+    drawColorShape(g, gate.color, cx, y, 5.5, open ? 0.6 : 1);
+  }
+};
+
+/** Rising water between f.x0 and f.x1, surface at `level`. */
+export const drawFlood = (g: G, f: Flood, level: number, left: number, right: number, t: number): void => {
+  const x0 = Math.max(f.x0, left);
+  const x1 = Math.min(f.x1, right);
+  if (x1 <= x0) return;
+  const bottom = VIEW_H + 400;
+  g.fillStyle(0x1f6fd1, 0.42).fillRect(x0, level, x1 - x0, bottom - level);
+  g.fillStyle(0x0b3d8a, 0.35).fillRect(x0, level + 40, x1 - x0, bottom - level);
+  // surface waves
+  g.lineStyle(3, 0x9fd8ff, 0.85);
+  g.beginPath();
+  for (let x = x0; x <= x1; x += 8) {
+    const y = level + Math.sin(x * 0.05 + t * 4) * 3;
+    if (x === x0) g.moveTo(x, y);
+    else g.lineTo(x, y);
+  }
+  g.strokePath();
+  // the flood's edges
+  g.lineStyle(2, 0x9fd8ff, 0.3).lineBetween(f.x0, level, f.x0, bottom).lineBetween(f.x1, level, f.x1, bottom);
+};
+
+/** A Skywriter dot: a faint ring until you paint it, then a bright splat. */
+export const drawPaint = (g: G, k: Pickup, painted: boolean, t: number): void => {
+  if (painted) {
+    g.fillStyle(0xff6ec7, 0.25).fillCircle(k.x, k.y, 13);
+    g.fillStyle(0xff6ec7, 1).fillCircle(k.x, k.y, 7);
+    g.fillStyle(0xffffff, 0.7).fillCircle(k.x - 2, k.y - 2, 2);
+  } else {
+    const pulse = 0.5 + 0.5 * Math.sin(t * 3 + k.x * 0.05);
+    g.lineStyle(2, 0xffffff, 0.35 + pulse * 0.25).strokeCircle(k.x, k.y, 6);
+  }
+};
+
+/** A stranded cat waving for help. */
+export const drawCat = (g: G, k: Pickup, t: number): void => {
+  const bob = Math.sin(t * 4 + k.x) * 1.5;
+  const x = k.x;
+  const y = k.y + bob;
+  g.fillStyle(0xffffff, 0.12).fillCircle(x, y, 20);
+  const fur = 0xffa94d;
+  g.fillStyle(fur, 1).fillEllipse(x, y + 5, 16, 13);
+  g.fillCircle(x, y - 5, 7);
+  g.fillTriangle(x - 7, y - 7, x - 4, y - 15, x - 1, y - 9).fillTriangle(x + 7, y - 7, x + 4, y - 15, x + 1, y - 9);
+  g.lineStyle(2.5, fur, 1);
+  const wag = Math.sin(t * 6 + x) * 4;
+  g.lineBetween(x + 7, y + 7, x + 13, y - 2 + wag);
+  g.fillStyle(0x0b0e1c, 1).fillCircle(x - 2.5, y - 6, 1.2).fillCircle(x + 2.5, y - 6, 1.2);
+  g.fillStyle(0xff7a8a, 1).fillCircle(x, y - 3.5, 1);
+  // "help!" bubble
+  g.fillStyle(0xffffff, 0.9).fillRoundedRect(x + 8, y - 26, 14, 10, 4);
+  g.fillStyle(0xff5a5f, 1).fillRect(x + 14, y - 24, 2, 4).fillRect(x + 14, y - 19, 2, 1.5);
 };

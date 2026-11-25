@@ -17,6 +17,13 @@ import {
   moverDistance,
   VIEW_H,
   dailyCourse,
+  modeLevel,
+  starsFor,
+  MODE_INFO,
+  LEVELS_PER_MODE,
+  DAILY_STARS,
+  featureFor,
+  SECTION_INFO,
   weekOf,
   weeklyCourse,
   bossName,
@@ -25,6 +32,7 @@ import {
   hashString,
   hookOptions,
   hookX,
+  floodLevel,
   mulberry32,
   newPlayer,
   powerCharges,
@@ -35,13 +43,14 @@ import {
   step,
   trace,
 } from '../../shared/sim';
-import type { Choice, Course, DailyCourse, PlayerState, Power, Prompt } from '../../shared/sim';
+import type { Choice, Course, DailyCourse, ModeLevel, Pickup, PlayerState, Power, Prompt } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
 import { emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadProgress, recordAchievement, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
-import { fetchEndless, fetchToday, fetchWeekly, postEndlessRun, postLevelRun, postRun, postWeeklyRun, shareResult } from '../game/api';
+import { fetchEndless, fetchToday, fetchWeekly, postEndlessRun, postLevelRun, postModeRun, postRun, postWeeklyRun, shareResult } from '../game/api';
+import { levelStars, loadStars, recordDailyStars, recordLevelStars } from '../game/stars';
 import { applyCoins, equippedPower, loadWallet } from '../game/wallet';
 import { POWER_INFO } from '../../shared/wallet';
 import type { CoinsInfo, WeeklyResponse } from '../../shared/api';
@@ -54,7 +63,7 @@ import { MEDAL_EMOJI, medalFor, medalTarget } from '../../shared/medals';
 import { SKIES, isSkyUnlocked, loadSkyId, skyById } from '../game/skies';
 import type { CityColors, Sky } from '../game/skies';
 import { RES, uiCamera, vh, vw } from '../game/view';
-import { TWIST_INFO, drawDrop, drawMover, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
+import { GATE_COLORS, TWIST_INFO, drawCat, drawColorShape, drawDrop, drawFlood, drawGate, drawMover, drawPaint, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
 
 type Mode = 'ready' | 'run' | 'dead' | 'won';
 type OtherGhost = { username: string; rank: number; look: Look | null; path: Pt[]; rival?: boolean };
@@ -204,6 +213,9 @@ export class Play extends Phaser.Scene {
   private server: TodayResponse | null = null;
   private endlessServer: EndlessResponse | null = null;
   private weeklyServer: WeeklyResponse | null = null;
+  private modeLv: ModeLevel | null = null;
+  /** stars from your last finished mode run (shown on the finish screen) */
+  private runStars = 0;
   private week = weekOf(todayUTC());
   private others: OtherGhost[] = [];
   private runId = 0;
@@ -297,6 +309,10 @@ export class Play extends Phaser.Scene {
       while (e.ready < 3 && !e.broken) e.next();
       this.daily = { course: e.course, parLog: [], parTicks: 0, noisy, attempt: 0 };
       this.recordKey = `endless-${this.day}`;
+    } else if (tg.kind === 'mode') {
+      this.modeLv = modeLevel(tg.mode, tg.index, WORLD_ID);
+      this.daily = this.modeLv;
+      this.recordKey = `mode-${tg.mode}-${tg.index}`;
     } else if (tg.kind === 'weekly') {
       this.week = weekOf(this.day);
       this.daily = getBoss(this.week);
@@ -490,6 +506,10 @@ export class Play extends Phaser.Scene {
       }
       return;
     }
+    if (tg.kind === 'mode') {
+      void loadStars();
+      return;
+    }
     if (tg.kind === 'weekly') {
       const t = await fetchWeekly();
       if (!t || !this.live) return;
@@ -611,6 +631,16 @@ export class Play extends Phaser.Scene {
           sv.me.rank = res.rank ?? sv.me.rank;
           sv.players = Math.max(sv.players, res.players);
         }
+      });
+      return;
+    }
+    if (tg.kind === 'mode') {
+      const id = ++this.runId;
+      this.lastRun = { id, res: null, pending: true };
+      void postModeRun(tg.mode, tg.index, [...this.recorder.log], this.p.power).then((res) => {
+        this.gotCoins(res?.coins);
+        if (this.lastRun?.id !== id) return;
+        this.lastRun = { id, res, pending: false };
       });
       return;
     }
@@ -747,7 +777,7 @@ export class Play extends Phaser.Scene {
 
   private resetRun(): void {
     const tg = this.target;
-    this.runPower = tg.kind === 'endless' || tg.kind === 'level' ? equippedPower() : null;
+    this.runPower = tg.kind === 'endless' || tg.kind === 'level' || tg.kind === 'mode' ? equippedPower() : null;
     this.p = newPlayer(this.course, this.runPower);
     this.prev = { x: this.p.x, y: this.p.y };
     this.acc = 0;
@@ -787,6 +817,13 @@ export class Play extends Phaser.Scene {
       if (this.target.kind === 'tutorial') markHowToSeen();
       this.mode = 'won';
       const score = p.tick - p.stars * STAR_BONUS_TICKS;
+      const tgt = this.target;
+      if (tgt.kind === 'mode' && this.modeLv) {
+        this.runStars = starsFor(this.modeLv, { finished: true, ticks: p.tick, paints: p.paints, cats: p.cats });
+        recordLevelStars(tgt.mode, tgt.index, this.runStars);
+      } else if (tgt.kind === 'daily') {
+        recordDailyStars(this.day, DAILY_STARS[medalFor(score, this.daily.parTicks)]);
+      }
       const isBest = this.record.bestScore === null || score < this.record.bestScore;
       if (isBest) {
         if (this.record.bestScore !== null) this.time.delayedCall(450, () => sfx.newBest());
@@ -883,7 +920,7 @@ export class Play extends Phaser.Scene {
         const hold = this.holding;
         this.recorder.record(this.p.tick + 1, hold, this.choice);
         this.endless?.ensure(this.p.x); // normally already built ahead (streamEndless)
-        const was = { hook: this.p.hook, roof: this.p.onRoof, dashes: this.p.dashes, saves: this.p.saves };
+        const was = { hook: this.p.hook, roof: this.p.onRoof, dashes: this.p.dashes, saves: this.p.saves, color: this.p.color };
         step(this.course, this.p, { hold, choice: this.choice });
         this.tickSounds(was);
         this.checkNearMiss();
@@ -940,10 +977,14 @@ export class Play extends Phaser.Scene {
   }
 
   /** Sounds for what happened on this tick (grab, let go, land, hop). The sim itself stays silent. */
-  private tickSounds(was: { hook: number; roof: boolean; dashes: number; saves: number }): void {
+  private tickSounds(was: { hook: number; roof: boolean; dashes: number; saves: number; color: number }): void {
     const p = this.p;
     if (p.dead) return;
     const now = this.time.now;
+    if (p.color !== was.color && p.color >= 0) {
+      sfx.colour(p.color);
+      this.effects.push({ kind: 'burst', x: p.x, y: p.y, start: now, color: GATE_COLORS[p.color] ?? 0xffffff });
+    }
     if (p.dashes > was.dashes) {
       sfx.boost();
       this.effects.push({ kind: 'burst', x: p.x, y: p.y, start: now, color: 0x1fb6ff });
@@ -1086,9 +1127,26 @@ export class Play extends Phaser.Scene {
     } else if (tg.kind === 'test') {
       items.push({ icon: '◀', label: 'Builder', act: go('Builder'), accent: 0xffd84a });
     } else {
+      if (tg.kind === 'mode') {
+        items.push({ icon: '◀', label: MODE_INFO[tg.mode].name, act: go('Modes', { pack: tg.mode }), accent: 0xffd84a });
+        items.push({
+          icon: '▶',
+          label: 'Next',
+          accent: 0x2fe0b0,
+          act: () => {
+            if (tg.index >= LEVELS_PER_MODE - 1) return this.scene.start('Modes', { pack: tg.mode });
+            if (levelStars(tg.mode, tg.index) === 0) {
+              this.popText.setText('Get a ★ here first').setColor(THEME.gold);
+              this.popAt = this.time.now;
+              return;
+            }
+            this.scene.start('Play', { target: { kind: 'mode', mode: tg.mode, index: tg.index + 1 } });
+          },
+        });
+      }
       items.push({ icon: '✦', label: 'Swinger', act: go('Creator') });
       items.push({ icon: '⚡', label: 'Powers', act: go('Powers'), accent: 0xffd84a });
-      items.push({ icon: '?', label: 'How to', act: go('HowTo') });
+      if (tg.kind !== 'mode') items.push({ icon: '?', label: 'How to', act: go('HowTo') });
       items.push({
         icon: '♛',
         label: 'Ranks',
@@ -1099,21 +1157,24 @@ export class Play extends Phaser.Scene {
               ? go('Leaderboard', { endless: true })
               : tg.kind === 'weekly'
                 ? go('Leaderboard', { weekly: true })
-                : go('Leaderboard'),
+                : tg.kind === 'mode'
+                  ? go('Leaderboard', { mode: tg.mode, index: tg.index })
+                  : go('Leaderboard'),
       });
       // which game you're playing, always visible between runs
-      const modes: { kind: 'daily' | 'endless' | 'weekly' | 'level'; label: string; act: () => void }[] = [
-        { kind: 'daily', label: '☀ DAILY', act: go('Play', { target: { kind: 'daily' } }) },
-        { kind: 'weekly', label: '⚔ BOSS', act: go('Play', { target: { kind: 'weekly' } }) },
-        { kind: 'endless', label: '∞ ENDLESS', act: go('Play', { target: { kind: 'endless' } }) },
-        { kind: 'level', label: '⚑ LEVELS', act: go('Levels') },
+      const modes: { kind: 'daily' | 'endless' | 'weekly' | 'mode' | 'level'; label: string; act: () => void }[] = [
+        { kind: 'daily', label: 'DAILY', act: go('Play', { target: { kind: 'daily' } }) },
+        { kind: 'weekly', label: 'BOSS', act: go('Play', { target: { kind: 'weekly' } }) },
+        { kind: 'endless', label: 'ENDLESS', act: go('Play', { target: { kind: 'endless' } }) },
+        { kind: 'mode', label: 'MODES', act: go('Modes') },
+        { kind: 'level', label: 'LEVELS', act: go('Levels') },
       ];
       this.modeTabs = modes.map((m) => {
         const on = tg.kind === m.kind;
-        const label = text(13, on ? '#0b0e1c' : THEME.hud, '800').setOrigin(0.5).setText(m.label).setShadow(0, 0, '#000', 0);
+        const label = text(12, on ? '#0b0e1c' : THEME.hud, '800').setOrigin(0.5).setText(m.label).setShadow(0, 0, '#000', 0);
         const zone = this.add.zone(0, 0, 10, 10).setOrigin(0, 0).setInteractive({ useHandCursor: true });
         zone.on('pointerup', () => {
-          if (this.mode === 'run' || (on && m.kind !== 'level')) return;
+          if (this.mode === 'run' || (on && m.kind !== 'level' && m.kind !== 'mode')) return;
           sfx.click();
           m.act();
         });
@@ -1261,7 +1322,7 @@ export class Play extends Phaser.Scene {
 
     // Community levels all have seed 0, so their chunks are keyed by the layout itself;
     // otherwise a later test run would reuse the buildings baked for an earlier version.
-    const seeded = this.target.kind === 'daily' || this.target.kind === 'weekly';
+    const seeded = this.target.kind === 'daily' || this.target.kind === 'weekly' || this.target.kind === 'mode';
     const world = seeded ? `${c.seed}` : `lv${hashString(JSON.stringify([c.end, c.buildings, c.spikes]))}`;
     if (!seeded) {
       for (const k of this.textures.getTextureKeys()) if (k.startsWith('chunk-lv') && !k.startsWith(`chunk-${world}-`)) this.textures.remove(k);
@@ -1577,8 +1638,24 @@ export class Play extends Phaser.Scene {
       if (d.x < view.right + 80 && d.x + d.w > view.x - 80) drawDrop(g, d, p.dropTicks[i] ?? -1, tick, now);
     });
     for (const m of c.movers) if (Math.abs(m.x - (view.x + view.width / 2)) < view.width / 2 + m.amp + m.len + 80) drawMover(g, m, tick, now);
+    // floods (water level from when you entered) and colour gates
+    (c.floods ?? []).forEach((f, i) => {
+      if (f.x1 < view.x - 40 || f.x0 > view.right + 40) return;
+      drawFlood(g, f, floodLevel(f, p.floodTicks[i] ?? -1, tick), view.x - 40, view.right + 40, now);
+    });
+    for (const gt of c.gates ?? []) if (gt.x > view.x - 40 && gt.x < view.right + 40) drawGate(g, gt, p.color, view.y - 40, view.bottom + 40, now);
+    // Skywriter: the shape's outline, then its dots (painted ones stay)
+    let lastPaint: Pickup | null = null;
+    c.pickups.forEach((k) => {
+      if (k.kind !== 'paint') return;
+      if (lastPaint && Math.abs(k.x - view.x - view.width / 2) < view.width) g.lineStyle(2, 0xffffff, 0.12).lineBetween(lastPaint.x, lastPaint.y, k.x, k.y);
+      lastPaint = k;
+    });
     c.pickups.forEach((k, i) => {
-      if (k.x < view.x - 40 || k.x > view.right + 40 || p.picked.includes(i)) return;
+      if (k.x < view.x - 40 || k.x > view.right + 40) return;
+      if (k.kind === 'paint') return drawPaint(g, k, p.picked.includes(i), now);
+      if (p.picked.includes(i)) return;
+      if (k.kind === 'cat') return drawCat(g, k, now);
       drawPickup(g, k, now, this.record.starsFound.includes(i));
     });
     this.drawEffects(g);
@@ -1614,8 +1691,16 @@ export class Play extends Phaser.Scene {
       g.lineStyle(1.5, THEME.hookRing, 0.6).lineBetween(hx - 9 - 6 * spin, h.y - 14, hx - 9 + 6 * spin, h.y - 14);
       g.lineBetween(hx + 9 - 6 * spin, h.y - 14, hx + 9 + 6 * spin, h.y - 14);
       g.lineStyle(1.5, THEME.drone, 1).lineBetween(hx, h.y - 8, hx, h.y - 4);
-      g.fillStyle(THEME.hook, 1).fillCircle(hx, h.y, 5.5);
-      g.lineStyle(2, THEME.hookRing, 0.7).strokeCircle(hx, h.y, 8.5);
+      if (h.color !== undefined) {
+        // colour hook: grabbing it makes you this colour
+        const col = GATE_COLORS[h.color] ?? THEME.hook;
+        g.fillStyle(col, 0.2).fillCircle(hx, h.y, 17);
+        g.lineStyle(3, col, 1).strokeCircle(hx, h.y, 10);
+        drawColorShape(g, h.color, hx, h.y, 5);
+      } else {
+        g.fillStyle(THEME.hook, 1).fillCircle(hx, h.y, 5.5);
+        g.lineStyle(2, THEME.hookRing, 0.7).strokeCircle(hx, h.y, 8.5);
+      }
     }
 
     // reachable options: ◀ high · ● auto · ▶ far
@@ -1677,6 +1762,13 @@ export class Play extends Phaser.Scene {
         : clamp(p.vx / 1400, -0.45, 0.45) + clamp(p.vy / 2400, -0.3, 0.3) * Math.sign(p.vx || 1);
       this.tilt = lerp(this.tilt, target, 1 - Math.exp(-dt * (hookPt ? 30 : 8)));
       drawSwinger(g, this.look, pos.x, pos.y, { tilt: this.tilt, facing: p.vx >= 0 ? 1 : -1, holding: !!hookPt, t: now }, FIGURE_SCALE);
+      if (p.color >= 0) {
+        // your colour: an aura and its shape above your head
+        const col = GATE_COLORS[p.color] ?? 0xffffff;
+        g.lineStyle(3, col, 0.8).strokeCircle(pos.x, pos.y - 4, 20);
+        g.fillStyle(0x0b0e1c, 0.85).fillCircle(pos.x, pos.y - 36, 7.5);
+        drawColorShape(g, p.color, pos.x, pos.y - 36, 4.5);
+      }
       if (p.power?.id === 'shield' && (p.charges > 0 || p.invuln > 0)) {
         const flash = p.invuln > 0 ? 0.5 + 0.5 * Math.sin(now * 30) : 0;
         g.lineStyle(2, 0xff6ec7, 0.35 + flash * 0.5).strokeCircle(pos.x, pos.y - 4, 24 + flash * 3);
@@ -1834,7 +1926,9 @@ export class Play extends Phaser.Scene {
           (this.daily.parTicks > 0 ? `  ·  ${this.target.kind === 'level' ? 'creator' : 'par'} ${fmt(this.daily.parTicks)}` : ''),
       );
     const tg = this.target;
-    if (tg.kind === 'weekly') {
+    if (tg.kind === 'mode') {
+      this.sectionText.setText(`${MODE_INFO[tg.mode].name}\nLevel ${tg.index + 1} of ${LEVELS_PER_MODE}`);
+    } else if (tg.kind === 'weekly') {
       const lvl = sectionIndexAt(c, Math.max(0, pos.x));
       this.sectionText.setText(`⚔ Boss · Level ${lvl + 1}\n${TWIST_INFO[c.twist].title}`);
     } else if (tg.kind === 'daily') {
@@ -1848,7 +1942,7 @@ export class Play extends Phaser.Scene {
     this.sectionText.setAlign('right');
     this.starText.setText(this.mode === 'ready' ? '' : `★ ${p.stars}`).setVisible(this.mode !== 'ready' && p.stars > 0);
     // the power you carry (Endless and levels)
-    const pw = this.mode === 'run' ? p.power : tg.kind === 'endless' || tg.kind === 'level' ? equippedPower() : null;
+    const pw = this.mode === 'run' ? p.power : tg.kind === 'endless' || tg.kind === 'level' || tg.kind === 'mode' ? equippedPower() : null;
     if (pw) {
       const info = POWER_INFO[pw.id];
       const left = this.mode === 'run' ? p.charges : powerCharges(pw);
@@ -1859,6 +1953,12 @@ export class Play extends Phaser.Scene {
         .setVisible(true);
     } else this.powerText.setVisible(tg.kind === 'endless' && this.mode !== 'run').setText('⚡ no power · tap POWERS').setBackgroundColor('#ffffff14');
     this.starText.setY(this.powerText.visible ? this.powerText.y + 26 : this.powerText.y);
+    if (tg.kind === 'mode' && this.modeLv && this.modeLv.total > 0 && this.mode !== 'ready') {
+      const lv = this.modeLv;
+      const have = MODE_INFO[tg.mode].goal === 'paint' ? p.paints : p.cats;
+      const target = have >= lv.three ? '★★★' : have >= lv.two ? `★★ · ★★★ at ${lv.three}` : `★★ at ${lv.two}`;
+      this.starText.setText(`${MODE_INFO[tg.mode].goal === 'paint' ? '✎' : '🐱'} ${have}/${lv.total}  ${target}`).setVisible(true);
+    }
 
     // progress bar
     const pad = Math.max(14, Math.min(24, w * 0.04));
@@ -1907,8 +2007,27 @@ export class Play extends Phaser.Scene {
     this.drawLevelMap();
     const tw = TWIST_INFO[c.twist];
     if (tg.kind === 'daily') {
-      this.twistText.setText(`TODAY'S TWIST · ${tw.title.toUpperCase()}`).setBackgroundColor(`#${tw.color.toString(16).padStart(6, '0')}`);
-      this.twistBlurb.setText(tw.blurb);
+      const feat = featureFor(this.day);
+      const wd = ['SUNDAY', 'MONDAY', 'TUESDAY', 'WEDNESDAY', 'THURSDAY', 'FRIDAY', 'SATURDAY'][new Date(`${this.day}T00:00:00Z`).getUTCDay()]!;
+      if (feat === 'rooftops') {
+        this.twistText.setText(`TODAY'S TWIST · ${tw.title.toUpperCase()}`).setBackgroundColor(`#${tw.color.toString(16).padStart(6, '0')}`);
+        this.twistBlurb.setText(tw.blurb);
+      } else {
+        this.twistText.setText(`${SECTION_INFO[feat].day.toUpperCase()} ${wd} · ${tw.title.toUpperCase()}`).setBackgroundColor(`#${tw.color.toString(16).padStart(6, '0')}`);
+        this.twistBlurb.setText(`${SECTION_INFO[feat].blurb} ${tw.blurb}`);
+      }
+    } else if (tg.kind === 'mode' && this.modeLv) {
+      const lv = this.modeLv;
+      const info = MODE_INFO[tg.mode];
+      const best = levelStars(tg.mode, tg.index);
+      this.twistText.setText(`${info.name.toUpperCase()} · LEVEL ${tg.index + 1}${lv.shape ? ` · ${lv.shape.toUpperCase()}` : ''}`).setBackgroundColor(`#${info.color.toString(16).padStart(6, '0')}`);
+      const goal =
+        info.goal === 'paint'
+          ? `Swing through the dots to paint the ${lv.shape}. ★★ at ${lv.two} dots, ★★★ at ${lv.three}.`
+          : info.goal === 'cats'
+            ? `Outrun the water and grab the cats. ★★ saves ${lv.two}, ★★★ saves all ${lv.three}.`
+            : `Finish for ★. ★★ under ${fmt(lv.two)}s, ★★★ under ${fmt(lv.three)}s.`;
+      this.twistBlurb.setText(`${goal}${best ? `\nYour best: ${'★'.repeat(best)}${'☆'.repeat(3 - best)}` : ''}`);
     } else if (tg.kind === 'weekly') {
       const ws = this.weeklyServer;
       this.twistText.setText(`⚔ WEEKLY BOSS · ${bossName(this.week).toUpperCase()}`).setBackgroundColor('#ff5a5f');
@@ -2038,8 +2157,10 @@ export class Play extends Phaser.Scene {
       const medal = tg.kind === 'daily' || tg.kind === 'weekly' ? medalFor(score, this.daily.parTicks) : null;
       const medalLine = medal
         ? `${MEDAL_EMOJI[medal]} ${medal === 'gold' ? 'Gold!' : medal === 'silver' ? `Silver · gold at ${fmt(medalTarget('gold', this.daily.parTicks))}s` : `Bronze · silver at ${fmt(medalTarget('silver', this.daily.parTicks))}s`}\n`
-        : '';
-      this.msg.setText(tg.kind === 'test' ? 'Cleared! ✓' : `${fmt(score)}s`).setVisible(true);
+        : tg.kind === 'mode' && this.modeLv
+          ? `${MODE_INFO[tg.mode].goal === 'paint' ? `✎ ${p.paints}/${this.modeLv.total} painted · ` : MODE_INFO[tg.mode].goal === 'cats' ? `🐱 ${p.cats}/${this.modeLv.total} saved · ` : ''}${this.runStars === 3 ? 'perfect!' : 'tap ▶ NEXT or try for ★★★'}\n`
+          : '';
+      this.msg.setText(tg.kind === 'test' ? 'Cleared! ✓' : tg.kind === 'mode' ? `${'★'.repeat(this.runStars)}${'☆'.repeat(3 - this.runStars)}  ${fmt(p.tick)}s` : `${fmt(score)}s`).setVisible(true);
       this.msg2
         .setText(
           medalLine +
@@ -2073,6 +2194,10 @@ export class Play extends Phaser.Scene {
   private rankLine(): string {
     const tg = this.target;
     if (tg.kind === 'test') return '';
+    if (tg.kind === 'mode') {
+      const r = this.lastRun?.res;
+      return r && 'rank' in r && r.rank ? `rank #${r.rank} of ${r.players} · ` : '';
+    }
     const user =
       tg.kind === 'level'
         ? tg.info.username
@@ -2099,6 +2224,17 @@ export class Play extends Phaser.Scene {
     while (this.seenPicked < p.picked.length) {
       const k = c.pickups[p.picked[this.seenPicked++]!];
       if (!k) continue;
+      if (k.kind === 'paint') {
+        sfx.paint(p.paints);
+        continue;
+      }
+      if (k.kind === 'cat') {
+        this.effects.push({ kind: 'burst', x: k.x, y: k.y, start: now, color: 0xffa94d });
+        this.popText.setText(`🐱 SAVED! ${p.cats}`).setColor('#ffc078');
+        this.popAt = now;
+        sfx.cat();
+        continue;
+      }
       this.effects.push({ kind: 'burst', x: k.x, y: k.y, start: now, color: k.kind === 'star' ? 0xffd84a : 0x2fe0b0 });
       this.popText.setText(k.kind === 'star' ? `★ −0.5s` : 'BOOST!').setColor(k.kind === 'star' ? THEME.gold : THEME.good);
       if (k.kind === 'star') sfx.star();

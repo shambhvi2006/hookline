@@ -82,6 +82,7 @@ export const EARN = {
   metresPerCoin: 20, // endless: 1 coin per 20 m past today's farthest
   levelClear: 15, // first clear of each community level (not your own)
   bossFinish: 60, // first time you beat this week's boss
+  modeStar: 5, // each new star on a mode level
 } as const;
 
 export type Payout = { coins: number; reasons: string[]; earned: Earned };
@@ -95,7 +96,8 @@ export const payout = (
     | { kind: 'daily'; finished: boolean; medal: Medal | null; stars: number }
     | { kind: 'endless'; metres: number }
     | { kind: 'level'; id: string; cleared: boolean; ownLevel: boolean }
-    | { kind: 'weekly'; firstFinish: boolean },
+    | { kind: 'weekly'; firstFinish: boolean }
+    | { kind: 'mode'; newStars: number },
 ): Payout => {
   const e: Earned = { ...prev, levels: [...prev.levels] };
   let coins = 0;
@@ -129,6 +131,8 @@ export const payout = (
       add(now - paid, `for ${run.metres} m`);
       e.metres = run.metres;
     }
+  } else if (run.kind === 'mode') {
+    if (run.newStars > 0) add(run.newStars * EARN.modeStar, run.newStars === 1 ? 'new star' : 'new stars');
   } else if (run.kind === 'weekly') {
     if (run.firstFinish) add(EARN.bossFinish, 'boss beaten');
   } else if (run.cleared && !run.ownLevel && !e.levels.includes(run.id)) {

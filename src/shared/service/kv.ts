@@ -8,6 +8,7 @@ export type KV = {
   hGet(key: string, field: string): Promise<string | undefined>;
   hGetAll(key: string): Promise<Record<string, string>>;
   hIncrBy(key: string, field: string, by: number): Promise<number>;
+  hSet(key: string, field: string, value: string): Promise<void>;
   /** sorted set: add/update member with score */
   zAdd(key: string, member: string, score: number): Promise<void>;
   /** members by ascending score, by rank (inclusive) */
@@ -46,6 +47,9 @@ export class MemoryKV implements KV {
   }
   async hGetAll(key: string): Promise<Record<string, string>> {
     return Object.fromEntries(this.hashes.get(key) ?? []);
+  }
+  async hSet(key: string, field: string, value: string): Promise<void> {
+    this.hash(key).set(field, value);
   }
   async hIncrBy(key: string, field: string, by: number): Promise<number> {
     const h = this.hash(key);

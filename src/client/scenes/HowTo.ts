@@ -179,7 +179,7 @@ export class HowTo extends Phaser.Scene {
     const tw = TWIST_INFO[twistFor(today())];
     const body =
       this.index === CARDS.length - 1
-        ? `A new course every day, the same for everyone on Reddit. Six levels, fastest time wins. Each ★ is −0.5 s. Beat the targets for 🥉 🥈 🥇 medals.\n\nToday's twist: ${tw.title}. ${tw.blurb}\n\nWant more? ∞ Endless never ends, and playing unlocks new skies.`
+        ? `A new course every day, the same for everyone on Reddit. Six levels, fastest time wins. Each ★ is −0.5 s. Beat the targets for 🥉 🥈 🥇 medals.\n\nToday's twist: ${tw.title}. ${tw.blurb}\n\nWant more? ⚔ a weekly Boss, ∞ Endless, and Modes: Skywriter, Flood, Colour Rush and Crane Chaos.`
         : card.body;
     const top = Math.max(40, h * 0.42);
     this.title.setText(card.title).setPosition(w / 2, top);

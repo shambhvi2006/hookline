@@ -11,6 +11,9 @@ export const redisKV: KV = {
   hGet: (key, field) => redis.hGet(key, field),
   hGetAll: (key) => redis.hGetAll(key),
   hIncrBy: (key, field, by) => redis.hIncrBy(key, field, by),
+  hSet: async (key, field, value) => {
+    await redis.hSet(key, { [field]: value });
+  },
   zAdd: async (key, member, score) => {
     await redis.zAdd(key, { member, score });
   },

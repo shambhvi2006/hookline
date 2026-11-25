@@ -17,6 +17,8 @@ import type {
   WalletResponse,
   WeeklyResponse,
   WeeklyRunResponse,
+  ModeRunResponse,
+  StarsResponse,
 } from '../../shared/api';
 import { RunRejected, getLeaderboard, getLook, getToday, reportArt, saveLook, submitRun } from '../../shared/service/service';
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
@@ -27,6 +29,7 @@ import { shareRun } from '../../shared/service/share';
 import { redisKV } from '../core/redisKV';
 import { buy, equip, getWallet } from '../../shared/service/wallet';
 import { getWeekly, getWeeklyBoard, submitWeeklyRun } from '../../shared/service/weekly';
+import { getModeBoard, getStars, submitModeRun } from '../../shared/service/modes';
 
 export const api = new Hono();
 
@@ -172,6 +175,34 @@ api.post('/endless/run', async (c) => {
   } catch (e) {
     if (e instanceof RunRejected && e.message === 'stale day') return fail(c, 409, e.message);
     return rejected(c, e, 'save endless run');
+  }
+});
+
+// ---------------------------------------------------------------- modes and stars
+
+api.get('/stars', async (c) => {
+  try {
+    return c.json<StarsResponse>(await getStars(redisKV, currentUser()));
+  } catch (e) {
+    return rejected(c, e, 'load stars');
+  }
+});
+
+api.post('/modes/run', async (c) => {
+  const user = currentUser();
+  if (!user) return fail(c, 401, 'log in to save runs');
+  try {
+    return c.json<ModeRunResponse>(await submitModeRun(redisKV, user, await c.req.json(), new Date()));
+  } catch (e) {
+    return rejected(c, e, 'save level run');
+  }
+});
+
+api.get('/modes/leaderboard', async (c) => {
+  try {
+    return c.json<LeaderboardResponse>(await getModeBoard(redisKV, currentUser(), { mode: c.req.query('mode'), index: Number(c.req.query('index')) }));
+  } catch (e) {
+    return rejected(c, e, 'load the level board');
   }
 });
 

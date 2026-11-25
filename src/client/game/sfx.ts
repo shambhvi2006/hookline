@@ -264,6 +264,22 @@ export const sfx = {
     noise(0.25, { freq: 4000, to: 900, q: 1.5, vol: 0.12 });
     pluck(midi(88), 0.08, 0.04, 0.3);
   },
+  /** a Skywriter dot: a rising scale as you paint more of the shape */
+  paint(n: number): void {
+    const scale = [0, 2, 4, 7, 9, 12, 14, 16, 19, 21, 24];
+    pluck(midi(72 + scale[n % scale.length]!), 0.07, 0, 0.25);
+  },
+  /** a rescued cat: a happy two-note "mew" */
+  cat(): void {
+    tone(midi(81), 0.12, { type: 'triangle', vol: 0.12, to: midi(86) });
+    tone(midi(86), 0.18, { type: 'triangle', vol: 0.1, delay: 0.12, to: midi(83) });
+    [0, 4, 7].forEach((st, i) => pluck(midi(76 + st), 0.08, 0.25 + i * 0.05));
+  },
+  /** your colour changed */
+  colour(c: number): void {
+    pluck(midi([67, 71, 74][c] ?? 67), 0.12, 0, 0.3);
+    pluck(midi([79, 83, 86][c] ?? 79), 0.08, 0.05, 0.3);
+  },
   /** tutorial prompt: a gentle "now!" cue */
   cue(): void {
     pluck(midi(72), 0.1);

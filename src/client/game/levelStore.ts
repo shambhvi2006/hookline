@@ -1,13 +1,13 @@
 import type { LevelResponse } from '../../shared/api';
 import { levelKey, parseLevel, starterLevel } from '../../shared/sim';
-import type { InputLog, Level } from '../../shared/sim';
+import type { InputLog, Level, ModeId } from '../../shared/sim';
 import { isValidLog } from '../../shared/sim';
 import { read, write } from './storage';
 
 // What the Play scene is running, and the level being built. Kept at module level so a trip
 // to the Creator / How-to / Leaderboard scenes comes back to the same level.
 
-export type PlayTarget = { kind: 'daily' } | { kind: 'endless' } | { kind: 'weekly' } | { kind: 'tutorial' } | { kind: 'level'; info: LevelResponse } | { kind: 'test'; level: Level };
+export type PlayTarget = { kind: 'daily' } | { kind: 'endless' } | { kind: 'weekly' } | { kind: 'mode'; mode: ModeId; index: number } | { kind: 'tutorial' } | { kind: 'level'; info: LevelResponse } | { kind: 'test'; level: Level };
 
 let target: PlayTarget = { kind: 'daily' };
 export const getTarget = (): PlayTarget => target;

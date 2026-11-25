@@ -5,6 +5,8 @@
 import { medalFor } from '../medals.ts';
 import { parsePower } from '../sim/powers.ts';
 import { payFor } from './wallet.ts';
+import { recordDailyStars } from './modes.ts';
+import { DAILY_STARS } from '../sim/modes.ts';
 import type { BestRun, Ghost, LeaderboardResponse, LeaderboardRow, RunResponse, TodayResponse } from '../api.ts';
 import { dailyCourse } from '../sim/daily.ts';
 import { isValidLog, replayCourse } from '../sim/replay.ts';
@@ -251,6 +253,8 @@ export const submitRun = async (kv: KV, user: string, body: unknown, now: Date):
     const prevRank = await kv.get(K.bestRank(user));
     if (!prevRank || rank < Number(prevRank)) await kv.set(K.bestRank(user), String(rank));
   }
+  const medal = r.scoreTicks !== null ? medalFor(r.scoreTicks, parTicks) : null;
+  if (medal) await recordDailyStars(kv, user, day, DAILY_STARS[medal]);
   const coins = await payFor(kv, user, now, {
     kind: 'daily',
     finished: r.finished,

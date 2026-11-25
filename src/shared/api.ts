@@ -39,6 +39,27 @@ export type TodayResponse = {
 
 export type RunRequest = { day: string; log: InputLog };
 
+// ---------------------------------------------------------------- modes and stars
+
+/** Your stars: per mode level (`mode:index`) and the total (daily medals included). */
+export type StarsResponse = { type: 'stars'; total: number; levels: Record<string, number>; daily: number; saved: boolean };
+
+export type ModeRunResponse = {
+  type: 'modeRun';
+  coins?: CoinsInfo;
+  finished: boolean;
+  ticks: number;
+  paints: number;
+  cats: number;
+  /** stars this run earned, and your best on the level */
+  stars: number;
+  best: number;
+  newStars: number;
+  total: number;
+  rank: number | null;
+  players: number;
+};
+
 // ---------------------------------------------------------------- weekly boss
 
 export type WeeklyResponse = {
@@ -98,6 +119,8 @@ export type LeaderboardResponse = {
   endless?: boolean;
   /** weekly boss board */
   weekly?: { week: string; name: string };
+  /** a mode level's board */
+  mode?: { mode: string; index: number };
 };
 
 // ---------------------------------------------------------------- endless

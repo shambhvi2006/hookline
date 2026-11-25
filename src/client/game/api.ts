@@ -14,6 +14,7 @@ import type {
   TodayResponse,
   WeeklyResponse,
   WeeklyRunResponse,
+  ModeRunResponse,
 } from '../../shared/api';
 import type { InputLog, Power } from '../../shared/sim';
 import type { Look } from '../../shared/swinger';
@@ -113,3 +114,11 @@ export const postWeeklyRun = (week: string, log: InputLog): Promise<WeeklyRunRes
   call<WeeklyRunResponse>('/api/weekly/run', 'weeklyRun', { method: 'POST', body: JSON.stringify({ week, log }) });
 
 export const fetchWeeklyBoard = (): Promise<LeaderboardResponse | null> => call<LeaderboardResponse>('/api/weekly/leaderboard', 'leaderboard');
+
+// ---------------------------------------------------------------- modes
+
+export const postModeRun = (mode: string, index: number, log: InputLog, power: Power | null): Promise<ModeRunResponse | null> =>
+  call<ModeRunResponse>('/api/modes/run', 'modeRun', { method: 'POST', body: JSON.stringify({ mode, index, log, power }) });
+
+export const fetchModeBoard = (mode: string, index: number): Promise<LeaderboardResponse | null> =>
+  call<LeaderboardResponse>(`/api/modes/leaderboard?mode=${encodeURIComponent(mode)}&index=${index}`, 'leaderboard');
