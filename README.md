@@ -4,7 +4,7 @@
 
 - **Daily course:** six levels generated from the date, with a daily twist (wind, low gravity, blackout, rush hour, star shower). Race ghosts of your best run and today's top players; the graveyard shows where everyone died.
 - **Sections:** Endless and the daily are built from obstacle sections (spikes, cranes, colour gates, gusts, flood).
-- **Modes:** Skywriter, Flood, Colour Rush and Crane Chaos, 12 levels each, unlocked with stars.
+- **Modes:** seven packs of 12 levels (Flood, Spike Alley, Colour Rush, Moon Swing, Crane Chaos, Gusty Heights, Lights Out), unlocked with stars.
 - **Weekly boss:** a harder named course every week with a weekly board.
 - **Endless:** one endless city per day that gets harder the further you go. Daily distance board.
 - **Community levels:** build a level, clear it yourself to publish it as its own Reddit post. Fastest and hardest boards.

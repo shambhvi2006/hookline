@@ -51,6 +51,7 @@ export class Powers extends Phaser.Scene {
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(3);
     this.cameras.main.setBackgroundColor(THEME.skyTop);
     uiCamera(this.cameras.main);
+    this.cameras.main.fadeIn(160, 11, 14, 28);
     this.g = this.add.graphics().setDepth(1);
     this.title = text(26, THEME.hud, '800').setText('Powers');
     this.coins = text(18, '#0b0e1c', '800').setOrigin(1, 0).setPadding(14, 8, 14, 8).setBackgroundColor('#ffd84a');

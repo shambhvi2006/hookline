@@ -97,6 +97,7 @@ export class Creator extends Phaser.Scene {
 
     this.cameras.main.setBackgroundColor(THEME.skyTop)
     uiCamera(this.cameras.main);
+    this.cameras.main.fadeIn(160, 11, 14, 28);
     this.panel = this.add.graphics().setDepth(1);
     this.chrome = this.add.graphics().setDepth(5);
     this.preview = this.add.graphics().setDepth(6);

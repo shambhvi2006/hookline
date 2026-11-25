@@ -58,7 +58,7 @@ import type { EndlessResponse, TodayResponse } from '../../shared/api';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
-import { isMuted, setMuted, setWind, sfx, unlock } from '../game/sfx';
+import { buzz, isMuted, setMuted, setWind, sfx, unlock } from '../game/sfx';
 import { MEDAL_EMOJI, medalFor, medalTarget } from '../../shared/medals';
 import { SKIES, isSkyUnlocked, loadSkyId, skyById } from '../game/skies';
 import type { CityColors, Sky } from '../game/skies';
@@ -847,7 +847,11 @@ export class Play extends Phaser.Scene {
       }
       const isBest = this.record.bestScore === null || score < this.record.bestScore;
       if (isBest) {
-        if (this.record.bestScore !== null) this.time.delayedCall(450, () => sfx.newBest());
+        if (this.record.bestScore !== null)
+          this.time.delayedCall(450, () => {
+            sfx.newBest();
+            buzz([15, 60, 15, 60, 30]);
+          });
         this.record.bestScore = score;
         this.record.bestTicks = p.tick;
         this.record.bestLog = [...this.recorder.log];
@@ -858,6 +862,7 @@ export class Play extends Phaser.Scene {
       this.record.bestMaxX = this.course.end;
     } else {
       sfx.crash();
+      buzz(35);
       this.mode = 'dead';
       this.record.deaths.push(Math.round(p.x));
       if (this.endless && p.maxX > this.record.bestMaxX) {
@@ -1014,6 +1019,7 @@ export class Play extends Phaser.Scene {
       sfx.nearMiss();
       this.effects.push({ kind: 'burst', x: p.x, y: p.y, start: now, color: 0xff6ec7 });
       this.popText.setText(p.charges > 0 ? `SHIELD! ${p.charges} left` : 'SHIELD! last one').setColor('#ff9ed8');
+      buzz([20, 40, 20]);
       this.popAt = now;
       if (!REDUCED_MOTION) this.worldCam.shake(120, 0.004);
     }
@@ -2264,11 +2270,15 @@ export class Play extends Phaser.Scene {
         this.popText.setText(`🐱 SAVED! ${p.cats}`).setColor('#ffc078');
         this.popAt = now;
         sfx.cat();
+        buzz(12);
         continue;
       }
       this.effects.push({ kind: 'burst', x: k.x, y: k.y, start: now, color: k.kind === 'star' ? 0xffd84a : 0x2fe0b0 });
       this.popText.setText(k.kind === 'star' ? `★ −0.5s` : 'BOOST!').setColor(k.kind === 'star' ? THEME.gold : THEME.good);
-      if (k.kind === 'star') sfx.star();
+      if (k.kind === 'star') {
+        sfx.star();
+        buzz(10);
+      }
       else sfx.boost();
       this.popAt = now;
     }

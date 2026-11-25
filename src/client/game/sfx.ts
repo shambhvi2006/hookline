@@ -311,3 +311,14 @@ export const setWind = (speed01: number): void => {
     wind = null;
   }
 };
+
+/** A short buzz on phones that support it (Android). Silent when the game is muted or the user prefers reduced motion. */
+const reduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+export const buzz = (pattern: number | number[]): void => {
+  if (muted || reduce || typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') return;
+  try {
+    navigator.vibrate(pattern);
+  } catch {
+    // some webviews throw instead of ignoring
+  }
+};

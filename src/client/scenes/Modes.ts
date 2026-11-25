@@ -33,6 +33,7 @@ export class Modes extends Phaser.Scene {
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res).setDepth(3);
     this.cameras.main.setBackgroundColor(THEME.skyTop);
     uiCamera(this.cameras.main);
+    this.cameras.main.fadeIn(160, 11, 14, 28);
     this.g = this.add.graphics().setDepth(1);
     this.toast = this.textFn(15, '#ffffff', '800').setOrigin(0.5).setPadding(14, 10, 14, 10).setBackgroundColor('#3a3f78').setDepth(6).setVisible(false);
     this.input.on('pointerup', (raw: Phaser.Input.Pointer) => {

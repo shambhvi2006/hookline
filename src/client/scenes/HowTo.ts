@@ -131,6 +131,7 @@ export class HowTo extends Phaser.Scene {
       this.add.text(0, 0, '', { fontFamily: FONT, fontSize: `${size}px`, color, fontStyle: weight }).setResolution(res);
     this.cameras.main.setBackgroundColor(THEME.skyTop)
     uiCamera(this.cameras.main);
+    this.cameras.main.fadeIn(160, 11, 14, 28);
     this.g = this.add.graphics();
     this.title = text(28, THEME.hud, '800').setOrigin(0.5, 0);
     this.body = text(20, THEME.hud, '600').setOrigin(0.5, 0).setAlign('center').setLineSpacing(6);
@@ -179,7 +180,7 @@ export class HowTo extends Phaser.Scene {
     const tw = TWIST_INFO[twistFor(today())];
     const body =
       this.index === CARDS.length - 1
-        ? `A new course every day, the same for everyone on Reddit. Six levels, fastest time wins. Each ★ is −0.5 s. Beat the targets for 🥉 🥈 🥇 medals.\n\nToday's twist: ${tw.title}. ${tw.blurb}\n\nWant more? ⚔ a weekly Boss, ∞ Endless, and Modes: Skywriter, Flood, Colour Rush and Crane Chaos.`
+        ? `A new course every day, the same for everyone on Reddit. Six levels, fastest time wins. Each ★ is −0.5 s. Beat the targets for 🥉 🥈 🥇 medals.\n\nToday's twist: ${tw.title}. ${tw.blurb}\n\nWant more? ⚔ a weekly Boss, ∞ Endless, and seven Modes packs: Flood, Spike Alley, Colour Rush, Moon Swing and more.`
         : card.body;
     const top = Math.max(40, h * 0.42);
     this.title.setText(card.title).setPosition(w / 2, top);
