@@ -4,7 +4,8 @@
 
 import type { DailyPostData, SplashResponse } from '../api.ts';
 import { sectionIndexAt } from '../sim/course.ts';
-import { twistFor } from '../sim/daily.ts';
+import { featureFor, twistFor } from '../sim/daily.ts';
+import { SECTION_INFO } from '../sim/features.ts';
 import type { Twist } from '../sim/types.ts';
 import type { KV } from './kv.ts';
 import { courseFor, dayOf, liveCount, markLive, parseJson } from './service.ts';
@@ -75,7 +76,19 @@ export const summarizeDay = async (kv: KV, day: string): Promise<DaySummary> => 
   };
 };
 
-export const dailyPostTitle = (day: string): string => `Hookline · ${prettyDay(day)} · Today's twist: ${TWIST_TITLES[twistFor(day)]}`;
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
+/** "Flood Tuesday", or null on plain rooftop days (Mondays). */
+export const featureDay = (day: string): string | null => {
+  const f = featureFor(day);
+  return f === 'rooftops' ? null : `${SECTION_INFO[f].day} ${WEEKDAYS[new Date(`${day}T00:00:00Z`).getUTCDay()]}`;
+};
+const shortDay = (day: string): string => new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+
+/** "Hookline · Flood Tuesday · Nov 24 · Blackout" (Mondays: "Hookline · Mon, Nov 23 · Today's twist: …"). */
+export const dailyPostTitle = (day: string): string => {
+  const fd = featureDay(day);
+  return fd ? `Hookline · ${fd} · ${shortDay(day)} · ${TWIST_TITLES[twistFor(day)]}` : `Hookline · ${prettyDay(day)} · Today's twist: ${TWIST_TITLES[twistFor(day)]}`;
+};
 
 /** Markdown recap of yesterday, posted as a comment on the new day's post. */
 export const recapText = (y: DaySummary, today: string): string => {
@@ -89,7 +102,7 @@ export const recapText = (y: DaySummary, today: string): string => {
   lines.push(
     `${y.players} ${y.players === 1 ? 'player' : 'players'} swung, ${y.finishes} ${y.finishes === 1 ? 'run' : 'runs'} reached the finish.`,
     '',
-    `Today's twist: **${TWIST_TITLES[twistFor(today)]}**. Same course for everyone. Post your time below.`,
+    `${featureDay(today) ? `It's **${featureDay(today)}**: ${SECTION_INFO[featureFor(today)].blurb} ` : ''}Today's twist: **${TWIST_TITLES[twistFor(today)]}**. Same course for everyone. Post your time below.`,
   );
   return lines.join('\n');
 };
@@ -115,7 +128,7 @@ export const runDailyPost = async (kv: KV, now: Date, ops: RedditOps): Promise<D
   const post = await ops.submit({
     title: dailyPostTitle(day),
     postData: { kind: 'daily', day },
-    text: `Hookline, the daily swinging game. Today's twist: ${TWIST_TITLES[twistFor(day)]}. Open this post on new Reddit or the app to play.\n\n${recap}`,
+    text: `Hookline, the daily swinging game.${featureDay(day) ? ` It's ${featureDay(day)}.` : ''} Today's twist: ${TWIST_TITLES[twistFor(day)]}. Open this post on new Reddit or the app to play.\n\n${recap}`,
   });
   const previous = (await kv.get(K.latest)) ?? null;
   await kv.set(K.post(day), JSON.stringify(post));

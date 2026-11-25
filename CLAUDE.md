@@ -107,7 +107,7 @@ src/
 - `daily courses are unchanged` test pins fingerprints of the daily generator output: any change to solver/step that alters dailies fails it.
 
 ## Daily post, feed card, reports (Nov 23)
-- devvit.json `scheduler.tasks.daily-post` (cron `0 0 * * *`, UTC) → /internal/scheduler/daily-post → `runDailyPost` (shared/service/daily-post.ts). Idempotent via `dailypost:{day}`; `dailypost:latest` = previous post to unpin. Title has date + twist; postData `{kind:'daily', day}`; app comment recaps yesterday; pin is best effort (needs the app to be a mod). Install trigger and the mod menu item call the same function.
+- devvit.json `scheduler.tasks.daily-post` (cron `0 0 * * *`, UTC) → /internal/scheduler/daily-post → `runDailyPost` (shared/service/daily-post.ts). Idempotent via `dailypost:{day}`; `dailypost:latest` = previous post to unpin. Title names the featured section (`featureDay`): "Hookline · Flood Tuesday · Nov 24 · Blackout" (Mondays keep "Hookline · Mon, Nov 23 · Today's twist: …"); the post text, recap and feed card say it too; postData `{kind:'daily', day}`; app comment recaps yesterday; pin is best effort (needs the app to be a mod). Install trigger and the mod menu item call the same function.
 - GET /api/splash → feed card chips (#1 today, endless #1, deadliest level, your streak/rank). Max 4 chips; compact CSS under 400 px height.
 - Pixel-art reports: POST /api/report-art {username}; one per reporter (`artrep:{target}:{reporter}`), count in hash `artreports`, `artblock:{user}` after ART_REPORT_LIMIT (3) → `looksFor` sends useArt:false. Reporter hides it locally at once (`hookline:hiddenArtists`).
 - Client builds without source maps (vite.config.ts); server keeps them for readable logs.

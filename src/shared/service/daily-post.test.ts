@@ -2,7 +2,8 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryKV } from './kv.ts';
 import { courseFor, submitRun } from './service.ts';
-import { dailyPostTitle, getSplash, runDailyPost, summarizeDay } from './daily-post.ts';
+import { TWIST_TITLES, dailyPostTitle, featureDay, getSplash, runDailyPost, summarizeDay } from './daily-post.ts';
+import { twistFor } from '../sim/daily.ts';
 import type { RedditOps } from './daily-post.ts';
 import { submitEndlessRun } from './endless.ts';
 import { Endless, endlessSeed } from '../sim/endless.ts';
@@ -42,6 +43,14 @@ const playDay1 = async (kv: MemoryKV): Promise<void> => {
   await submitEndlessRun(kv, 'bo', { day: DAY1, log: e.par.filter((x) => x.t < 1500) }, NOON1);
 };
 
+void test('post titles name the featured section', () => {
+  assert.equal(dailyPostTitle('2026-11-24'), `Hookline · Flood Tuesday · Nov 24 · ${TWIST_TITLES[twistFor('2026-11-24')]}`);
+  assert.equal(dailyPostTitle('2026-11-25'), `Hookline · Colour Wednesday · Nov 25 · ${TWIST_TITLES[twistFor('2026-11-25')]}`);
+  // Mondays are plain rooftops: the old title
+  assert.equal(dailyPostTitle('2026-11-23'), `Hookline · Mon, Nov 23 · Today's twist: ${TWIST_TITLES[twistFor('2026-11-23')]}`);
+  assert.equal(featureDay('2026-11-23'), null);
+});
+
 void test("the daily job posts today's course with a recap of yesterday, once", async () => {
   const kv = new MemoryKV();
   await playDay1(kv);
@@ -51,7 +60,7 @@ void test("the daily job posts today's course with a recap of yesterday, once", 
   assert.equal(first.created, true);
   assert.equal(calls.posts.length, 1);
   assert.equal(calls.posts[0]!.title, dailyPostTitle('2026-11-25'));
-  assert.match(calls.posts[0]!.title, /^Hookline · Wed, Nov 25 · Today's twist: /);
+  assert.match(calls.posts[0]!.title, /^Hookline · Colour Wednesday · Nov 25 · /);
   assert.equal(calls.posts[0]!.day, '2026-11-25');
   const recap = calls.comments[0]![1];
   assert.equal(calls.comments[0]![0], first.postId);

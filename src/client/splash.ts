@@ -1,5 +1,13 @@
 import { context, requestExpandedMode } from '@devvit/web/client';
-import { twistFor } from '../shared/sim/daily';
+import { featureFor, twistFor } from '../shared/sim/daily';
+import { SECTION_INFO } from '../shared/sim/features';
+
+const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+/** "Flood Tuesday · Blackout", or "Today's twist: Blackout" on plain days. */
+const dayLine = (d: string, twistTitle: string): string => {
+  const f = featureFor(d);
+  return f === 'rooftops' ? `Today's twist: ${twistTitle}` : `${SECTION_INFO[f].day} ${WEEKDAYS[new Date(`${d}T00:00:00Z`).getUTCDay()]} · ${twistTitle}`;
+};
 import { fetchSplash } from './game/api';
 
 const TWIST_TITLES: Record<string, string> = {
@@ -34,7 +42,7 @@ const setText = (id: string, text: string): void => {
 };
 
 const twist = document.getElementById('twist');
-if (twist) twist.textContent = `Today's twist: ${TWIST_TITLES[twistFor(today)] ?? 'Calm night'}`;
+if (twist) twist.textContent = dayLine(today, TWIST_TITLES[twistFor(today)] ?? 'Calm night');
 
 const day = document.getElementById('day');
 if (day) day.textContent = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric' });
@@ -87,6 +95,6 @@ if (!level) {
     );
     box.hidden = false;
     const twistEl = document.getElementById('twist');
-    if (twistEl) twistEl.textContent = `Today's twist: ${TWIST_TITLES[s.twist] ?? 'Calm night'}`;
+    if (twistEl) twistEl.textContent = dayLine(s.day, TWIST_TITLES[s.twist] ?? 'Calm night');
   });
 }
