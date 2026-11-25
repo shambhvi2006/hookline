@@ -39,6 +39,35 @@ export type TodayResponse = {
 
 export type RunRequest = { day: string; log: InputLog };
 
+// ---------------------------------------------------------------- weekly boss
+
+export type WeeklyResponse = {
+  type: 'weekly';
+  /** the Monday that starts this boss week (its id) */
+  week: string;
+  name: string;
+  twist: Twist;
+  /** ms until the week ends (when the response was made) */
+  endsInMs: number;
+  username: string | null;
+  me: { best: BestRun | null; rank: number | null; attempts: number };
+  top: Ghost[];
+  stats: { players: number; attempts: number; finishes: number };
+};
+
+export type WeeklyRunResponse = {
+  type: 'weeklyRun';
+  coins?: CoinsInfo;
+  finished: boolean;
+  ticks: number;
+  stars: number;
+  score: number | null;
+  newBest: boolean;
+  best: number | null;
+  rank: number | null;
+  players: number;
+};
+
 export type RunResponse = {
   type: 'run';
   coins?: CoinsInfo;
@@ -67,6 +96,8 @@ export type LeaderboardResponse = {
   level?: { id: string; name: string; creator: string };
   /** endless board: `score` is metres (higher is better) */
   endless?: boolean;
+  /** weekly boss board */
+  weekly?: { week: string; name: string };
 };
 
 // ---------------------------------------------------------------- endless

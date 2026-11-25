@@ -25,7 +25,10 @@ const sectionIndex = (f: number): number => {
   for (let k = 0; k < SECTIONS.length; k++) if (f >= SECTIONS[k]!.from) i = k;
   return i;
 };
-const clearanceAt = (x: number): number => CLEARANCE[sectionIndex(x / COURSE_END)]!;
+/** Weekly boss: everything sits closer to the par line. */
+export const BOSS_CLEARANCE = [104, 88, 76, 68, 58, 52] as const;
+let clearance: readonly number[] = CLEARANCE;
+const clearanceAt = (x: number): number => clearance[sectionIndex(x / COURSE_END)]!;
 
 /** Hanging hazards sit above release apexes, which vary a lot with release timing. */
 const CEILING_FACTOR = 1.8;
@@ -105,7 +108,16 @@ const layoutWinds = (seed: number, twist: Twist): Wind[] => {
   return winds;
 };
 
-export const generateCourse = (seed: number, worldId: string, twist: Twist = 'calm'): GeneratedCourse | null => {
+export const generateCourse = (seed: number, worldId: string, twist: Twist = 'calm', gaps: readonly number[] = CLEARANCE): GeneratedCourse | null => {
+  clearance = gaps;
+  try {
+    return build(seed, worldId, twist);
+  } finally {
+    clearance = CLEARANCE;
+  }
+};
+
+const build = (seed: number, worldId: string, twist: Twist): GeneratedCourse | null => {
   const base: Course = {
     seed,
     worldId,

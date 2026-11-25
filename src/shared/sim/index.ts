@@ -19,3 +19,4 @@ export { TUTORIAL_LEVEL, TUTORIAL_TIPS, coachPrompt } from './tutorial.ts';
 export type { Prompt } from './tutorial.ts';
 export { POWER_IDS, MAX_POWER_LEVEL, isPowerId, parsePower, powerCharges, JUMP_MULT, DASH_CHARGES, SHIELD_HITS, ROPE_MULT } from './powers.ts';
 export type { Power, PowerId } from './powers.ts';
+export { BOSS_NAMES, bossName, bossTwist, weekEndsIn, weekOf, weeklyCourse } from './weekly.ts';

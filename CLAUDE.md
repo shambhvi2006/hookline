@@ -149,3 +149,9 @@ Works on mobile + desktop, no console errors, deterministic sim tests pass, and 
 ## Swinger look (Nov 25)
 - Bodies: round, tall, small, robot, caped, blob (geometry in swingerDraw `GEO`). Faces: round-eyes, open-face, grin, sharp-eyes, sleepy-eyes, cyclops, shades, mask, visor, helmet. Skin applies to every face except helmet (head in suit colour). `drawHead` draws close-ups for the creator tiles.
 - Creator: tabs in an even 5-column grid, tile grids stretch to fill the row, big standing portrait + swinging preview.
+
+## Weekly boss (Nov 25)
+- One boss course per week (Monday 00:00 UTC → next Monday), `weeklyCourse(weekOf(day), worldId)` in shared/sim/weekly.ts: generator with BOSS_CLEARANCE (tighter), always a non-calm twist (`bossTwist`), noisy-bot finish rate 2–30% (dailies are 5–60%). Named by `bossName(week)`. Power-free.
+- `generateCourse(seed, world, twist, gaps = CLEARANCE)`; the daily path is unchanged (fingerprints pinned).
+- Server (shared/service/weekly.ts): `wbest:{week}:{user}`, `wlb:{week}`, `watt:{week}`, `wstats:{week}`. GET /api/weekly, POST /api/weekly/run {week, log}, GET /api/weekly/leaderboard. First win of the week pays EARN.bossFinish (60 coins).
+- Client: PlayTarget `{kind:'weekly'}`, ⚔ BOSS tab in the mode switch, medals vs the boss par, countdown in the banner, `Leaderboard {weekly:true}`.

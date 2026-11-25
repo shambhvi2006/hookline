@@ -12,6 +12,8 @@ import type {
   PublishResponse,
   RunResponse,
   TodayResponse,
+  WeeklyResponse,
+  WeeklyRunResponse,
 } from '../../shared/api';
 import type { InputLog, Power } from '../../shared/sim';
 import type { Look } from '../../shared/swinger';
@@ -102,3 +104,12 @@ export const publishLevel = async (req: PublishRequest): Promise<{ ok: PublishRe
     clearTimeout(timer);
   }
 };
+
+// ---------------------------------------------------------------- weekly boss
+
+export const fetchWeekly = (): Promise<WeeklyResponse | null> => call<WeeklyResponse>('/api/weekly', 'weekly');
+
+export const postWeeklyRun = (week: string, log: InputLog): Promise<WeeklyRunResponse | null> =>
+  call<WeeklyRunResponse>('/api/weekly/run', 'weeklyRun', { method: 'POST', body: JSON.stringify({ week, log }) });
+
+export const fetchWeeklyBoard = (): Promise<LeaderboardResponse | null> => call<LeaderboardResponse>('/api/weekly/leaderboard', 'leaderboard');

@@ -2,7 +2,8 @@ import * as Phaser from 'phaser';
 import { lp, uiCamera, vh, vw } from '../game/view';
 import type { LeaderboardResponse, LeaderboardRow } from '../../shared/api';
 import { DEFAULT_LOOK } from '../../shared/swinger';
-import { fetchEndlessBoard, fetchLeaderboard, fetchLevelBoard, reportArt } from '../game/api';
+import { fetchEndlessBoard, fetchLeaderboard, fetchLevelBoard, fetchWeeklyBoard, reportArt } from '../game/api';
+import { bossName, weekOf } from '../../shared/sim';
 import { hideArtist, loadHiddenArtists, loadHideArt, saveHideArt } from '../game/storage';
 import { drawSwinger } from '../game/swingerDraw';
 import { FONT, THEME } from '../game/theme';
@@ -25,6 +26,7 @@ export class Leaderboard extends Phaser.Scene {
   private hideArt = false;
   private levelId: string | null = null;
   private endless = false;
+  private weekly = false;
   private hiddenArtists: string[] = [];
   /** ⚑ report buttons, one per row (null where there's no drawing to report) */
   private flags: (Phaser.GameObjects.Text | null)[] = [];
@@ -33,9 +35,10 @@ export class Leaderboard extends Phaser.Scene {
     super('Leaderboard');
   }
 
-  create(data?: { levelId?: string; endless?: boolean }): void {
+  create(data?: { levelId?: string; endless?: boolean; weekly?: boolean }): void {
     this.levelId = data?.levelId ?? null;
     this.endless = data?.endless === true;
+    this.weekly = data?.weekly === true;
     this.board = null;
     this.status = 'loading';
     this.scroll = 0;
@@ -49,7 +52,15 @@ export class Leaderboard extends Phaser.Scene {
     this.cameras.main.setBackgroundColor(THEME.skyTop)
     uiCamera(this.cameras.main);
     this.g = this.add.graphics().setDepth(1);
-    this.title = text(24, THEME.hud, '800').setText(this.levelId ? 'Fastest on this level' : this.endless ? 'Endless · farthest today' : "Today's fastest");
+    this.title = text(24, THEME.hud, '800').setText(
+      this.levelId
+        ? 'Fastest on this level'
+        : this.endless
+          ? 'Endless · farthest today'
+          : this.weekly
+            ? `⚔ ${bossName(weekOf(new Date().toISOString().slice(0, 10)))} · this week`
+            : "Today's fastest",
+    );
     this.sub = text(13, THEME.hudMuted, '600');
     this.back = text(16, '#0b0e1c', '800').setText('◀ Back').setPadding(20, 12, 20, 12).setBackgroundColor('#ffd84a').setDepth(5);
     this.hideBtn = text(13, THEME.hud, '700').setPadding(12, 10, 12, 10).setBackgroundColor('#2a2f6a').setDepth(5);
@@ -87,7 +98,7 @@ export class Leaderboard extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.scale.off('resize', this.layout, this));
     this.layout();
 
-    void (this.levelId ? fetchLevelBoard(this.levelId) : this.endless ? fetchEndlessBoard() : fetchLeaderboard()).then((d) => {
+    void (this.levelId ? fetchLevelBoard(this.levelId) : this.endless ? fetchEndlessBoard() : this.weekly ? fetchWeeklyBoard() : fetchLeaderboard()).then((d) => {
       if (!this.scene.isActive()) return;
       this.board = d;
       this.status = d ? 'ready' : 'offline';
