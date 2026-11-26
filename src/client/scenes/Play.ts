@@ -305,6 +305,8 @@ export class Play extends Phaser.Scene {
   private challenges: Ghost[] = [];
   private chalIdx = -1;
   private chalBtn!: Phaser.GameObjects.Text;
+  /** the end-of-run message didn't fit above the level map last frame: hide the map */
+  private mapCrowded = false;
 
   constructor() {
     super('Play');
@@ -2258,6 +2260,7 @@ export class Play extends Phaser.Scene {
     }
 
     // messages
+    this.fitMessage(h);
     this.hintText.setVisible(false);
     if (this.mode !== 'run' && this.msg.text) {
       // a soft panel behind the centre message so it reads over any background
@@ -2542,19 +2545,55 @@ export class Play extends Phaser.Scene {
   }
 
   /** Level map: six levels as nodes on a path, with cleared state and stars found. */
+  private mapShown(): boolean {
+    return this.mode !== 'run' && !this.mapCrowded && !this.watch && (this.target.kind === 'daily' || this.target.kind === 'weekly');
+  }
+
+  /** Level map centre line: just above the dock and mode switch. */
+  private mapY(): number {
+    return vh(this) - DOCK_H - 10 - (this.modeTabs.length ? TAB_H + 8 : 0) - 92;
+  }
+
+  /**
+   * Keeps the centre message (and the share button) clear of the level map and the dock:
+   * moves it up first, and if it still doesn't fit, hides the map.
+   */
+  private fitMessage(h: number): void {
+    const base = h * 0.48;
+    if (this.mode === 'run' || !this.msg.visible) {
+      this.msg.setY(base);
+      this.msg2.setY(base + 26);
+      this.mapCrowded = false;
+      return;
+    }
+    const share = this.shareBtn.visible ? this.shareBtn.height + 26 : 0;
+    const height = this.msg.displayHeight / 2 + 26 + (this.msg2.visible ? this.msg2.height : 0) + share + 14;
+    const dockTop = h - DOCK_H - 10 - (this.modeTabs.length ? TAB_H + 8 : 0) - 8;
+    const wantMap = !this.watch && (this.target.kind === 'daily' || this.target.kind === 'weekly');
+    const limit = wantMap ? this.mapY() - 52 : dockTop;
+    const minY = 118 + this.msg.displayHeight / 2;
+    let y = Math.min(base, limit - height);
+    if (y < minY) {
+      // not enough room above the map: drop the map instead
+      this.mapCrowded = wantMap;
+      y = Math.max(minY, Math.min(base, dockTop - height));
+    } else this.mapCrowded = false;
+    this.msg.setY(y);
+    this.msg2.setY(y + 26);
+  }
+
   private drawLevelMap(): void {
-    const show = this.mode !== 'run' && (this.target.kind === 'daily' || this.target.kind === 'weekly');
+    const show = this.mapShown();
     this.mapCaption.setVisible(show);
     for (const t of [...this.mapNums, ...this.mapStars]) t.setVisible(show);
     if (!show) return;
     const g = this.hud;
     const c = this.course;
     const w = vw(this);
-    const h = vh(this);
     const n = c.sections.length;
     const mw = Math.min(w - 84, 460);
     const x0 = (w - mw) / 2;
-    const y = h - DOCK_H - 10 - (this.modeTabs.length ? TAB_H + 8 : 0) - 92; // just above the dock and mode switch
+    const y = this.mapY();
     const bestX = this.record.bestMaxX;
     const finished = this.record.bestScore !== null;
     const levelEnd = (i: number): number => (c.sections[i + 1]?.from ?? 1) * c.end;
