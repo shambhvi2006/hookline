@@ -43,7 +43,7 @@ import {
   step,
   trace,
 } from '../../shared/sim';
-import type { Choice, Course, DailyCourse, ModeLevel, Pickup, PlayerState, Power, Prompt } from '../../shared/sim';
+import type { Choice, Course, DailyCourse, ModeId, ModeLevel, Pickup, PlayerState, Power, Prompt } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
 import { emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadProgress, recordAchievement, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
@@ -825,10 +825,22 @@ export class Play extends Phaser.Scene {
       this.scene.start('Play', { target: { kind: 'daily' } });
       return;
     }
+    const tg = this.target;
+    if (this.mode === 'won' && tg.kind === 'mode' && this.time.now - this.endedAt >= RESTART_LOCK_MS) {
+      this.nextModeLevel(tg.mode, tg.index);
+      return;
+    }
     if ((this.mode === 'dead' || this.mode === 'won') && this.time.now - this.endedAt >= RESTART_LOCK_MS) {
       this.resetRun();
       this.mode = 'run';
     }
+  }
+
+  /** After a clear: on to the next level of the pack (or back to the pack after the last one). */
+  private nextModeLevel(mode: ModeId, index: number): void {
+    sfx.click();
+    if (index >= LEVELS_PER_MODE - 1) this.scene.start('Modes', { pack: mode });
+    else this.scene.start('Play', { target: { kind: 'mode', mode, index: index + 1 } });
   }
 
   /** Race a challenger's ghost (or none). Replaces the previous challenge ghost. */
@@ -1263,18 +1275,15 @@ export class Play extends Phaser.Scene {
     } else {
       if (tg.kind === 'mode') {
         items.push({ icon: '◀', label: MODE_INFO[tg.mode].name, act: go('Modes', { pack: tg.mode }), accent: 0xffd84a });
+        // a clear moves on to the next level when you tap; Retry stays on this one (for ★★★)
         items.push({
-          icon: '▶',
-          label: 'Next',
+          icon: '↻',
+          label: 'Retry',
           accent: 0x2fe0b0,
           act: () => {
-            if (tg.index >= LEVELS_PER_MODE - 1) return this.scene.start('Modes', { pack: tg.mode });
-            if (levelStars(tg.mode, tg.index) === 0) {
-              this.popText.setText('Get a ★ here first').setColor(THEME.gold);
-              this.popAt = this.time.now;
-              return;
-            }
-            this.scene.start('Play', { target: { kind: 'mode', mode: tg.mode, index: tg.index + 1 } });
+            if (this.mode === 'run') return;
+            this.resetRun();
+            this.mode = 'ready';
           },
         });
       }
@@ -2314,7 +2323,7 @@ export class Play extends Phaser.Scene {
       const medalLine = medal
         ? `${MEDAL_EMOJI[medal]} ${medal === 'gold' ? 'Gold!' : medal === 'silver' ? `Silver · gold at ${fmt(medalTarget('gold', this.daily.parTicks))}s` : `Bronze · silver at ${fmt(medalTarget('silver', this.daily.parTicks))}s`}\n`
         : tg.kind === 'mode' && this.modeLv
-          ? `${MODE_INFO[tg.mode].goal === 'paint' ? `✎ ${p.paints}/${this.modeLv.total} painted · ` : MODE_INFO[tg.mode].goal === 'cats' ? `🐱 ${p.cats}/${this.modeLv.total} saved · ` : ''}${this.runStars === 3 ? 'perfect!' : 'tap ▶ NEXT or try for ★★★'}\n`
+          ? `${MODE_INFO[tg.mode].goal === 'paint' ? `✎ ${p.paints}/${this.modeLv.total} painted · ` : MODE_INFO[tg.mode].goal === 'cats' ? `🐱 ${p.cats}/${this.modeLv.total} saved · ` : ''}${this.runStars === 3 ? 'perfect!' : '↻ Retry for ★★★'}\n`
           : '';
       this.msg.setText(tg.kind === 'test' ? 'Cleared! ✓' : tg.kind === 'mode' ? `${'★'.repeat(this.runStars)}${'☆'.repeat(3 - this.runStars)}  ${fmt(p.tick)}s` : `${fmt(score)}s`).setVisible(true);
       this.msg2
@@ -2323,7 +2332,7 @@ export class Play extends Phaser.Scene {
             medalLine +
             `${fmt(p.tick)}s${p.stars ? `  −  ${p.stars}★` : ''}${vs}` +
             (tg.kind === 'test' ? '\nNow you can publish it.' : '') +
-            `${score === this.record.bestScore && tg.kind !== 'test' ? '\nnew best!' : ''}\n${this.rankLine()}tap to go again` +
+            `${score === this.record.bestScore && tg.kind !== 'test' ? '\nnew best!' : ''}\n${this.rankLine()}${tg.kind === 'mode' ? (tg.index >= LEVELS_PER_MODE - 1 ? 'tap to finish the pack ▶' : `tap for level ${tg.index + 2} ▶`) : 'tap to go again'}` +
             (tg.kind === 'daily' ? '\nWant more? Try the ⚔ Boss or ∞ Endless.' : tg.kind === 'weekly' ? '\nYou beat the boss! Bragging rights all week.' : ''),
         )
         .setVisible(true);
