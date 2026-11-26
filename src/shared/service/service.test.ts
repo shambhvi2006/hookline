@@ -105,3 +105,17 @@ void test('streak counts consecutive days', async () => {
   assert.equal((await submitRun(kv, 'hal', { day: dayOf(d2), log: fallLog }, d2)).streak, 2);
   assert.equal((await submitRun(kv, 'hal', { day: dayOf(d4), log: fallLog }, d4)).streak, 1);
 });
+
+void test('streak milestones pay coins once, on the day you reach them', async () => {
+  const { getWallet } = await import('./wallet.ts');
+  const { START_COINS, EARN, STREAK_REWARDS } = await import('../wallet.ts');
+  const kv = new MemoryKV();
+  const days = ['2026-11-21', '2026-11-22', '2026-11-23'].map((d) => new Date(`${d}T10:00:00Z`));
+  let last = null;
+  for (const d of days) last = await submitRun(kv, 'ivy', { day: dayOf(d), log: fallLog }, d);
+  assert.equal(last?.streak, 3);
+  assert.deepEqual(last?.coins?.reasons, ['+10 first run today', '+30 3-day streak']);
+  const again = await submitRun(kv, 'ivy', { day: dayOf(days[2]!), log: fallLog }, days[2]!);
+  assert.equal(again.coins?.earned, 0);
+  assert.equal((await getWallet(kv, 'ivy')).wallet.coins, START_COINS + 3 * EARN.firstRun + STREAK_REWARDS[3]!);
+});

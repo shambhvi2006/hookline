@@ -8,7 +8,7 @@ import { twistFor } from '../sim/daily.ts';
 import type { KV } from './kv.ts';
 import { parseEndlessBest } from './endless.ts';
 import { TWIST_TITLES } from './daily-post.ts';
-import { RunRejected, courseFor, currentStreak, dayOf, parseBest, parseStreak } from './service.ts';
+import { RunRejected, addChallenge, courseFor, currentStreak, dayOf, parseBest, parseStreak } from './service.ts';
 
 export const MAX_SHARES_PER_DAY = 5;
 const LEVEL_EMOJI = new Set(['🟩', '🟨', '🟥', '⬛']);
@@ -30,7 +30,10 @@ export const shareText = async (kv: KV, user: string, body: unknown, now: Date):
   if (o.kind === 'endless') {
     const best = parseEndlessBest(await kv.get(`ebest:${day}:${user}`));
     if (!best) throw new RunRejected('no endless run to share yet');
-    const [rank, players] = await Promise.all([kv.zRank(`elb:${day}`, user), kv.zCard(`elb:${day}`)]);
+    // fair board (power-free runs) when you're on it, else the with-powers board
+    const fair = await kv.zRank(`elbf:${day}`, user);
+    const board = fair !== undefined ? `elbf:${day}` : `elb:${day}`;
+    const [rank, players] = await Promise.all([kv.zRank(board, user), kv.zCard(board)]);
     return [title, '', `∞ Endless: **${best.score} m**`, `#${(rank ?? 0) + 1} of ${players}${fire}`].join('\n');
   }
   if (o.kind !== 'daily') throw new RunRejected('bad request');
@@ -45,6 +48,8 @@ export const shareText = async (kv: KV, user: string, body: unknown, now: Date):
     '',
     `${row}**${fmt(best.score)}s**${best.stars ? ` ★${best.stars}` : ''} ${medal}`,
     `#${(rank ?? 0) + 1} of ${players}${fire}`,
+    '',
+    `👻 Think you're faster? Open today's Hookline, tap **👻 Race** and pick u/${user} to race my ghost.`,
   ].join('\n');
 };
 
@@ -60,5 +65,7 @@ export const shareRun = async (
   const n = await kv.hIncrBy(`share:${dayOf(now)}`, user, 1);
   if (n > MAX_SHARES_PER_DAY) throw new RunRejected('too many shares today');
   await post(text);
+  // a shared daily run becomes a ghost challenge anyone can race today
+  if ((body as Record<string, unknown>).kind === 'daily') await addChallenge(kv, user, now);
   return { type: 'share', text };
 };

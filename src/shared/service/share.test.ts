@@ -44,3 +44,18 @@ void test('medals: gold near par, silver a bit slower, bronze for any finish', (
   assert.equal(medalFor(1480, 1000), 'silver');
   assert.equal(medalFor(5000, 1000), 'bronze');
 });
+
+void test('sharing a daily run turns it into a ghost challenge anyone can race today', async () => {
+  const { getToday } = await import('./service.ts');
+  const kv = new MemoryKV();
+  await submitRun(kv, 'zed', { day: DAY, log: courseFor(DAY).parLog }, NOW);
+  assert.equal((await getToday(kv, 'amy', NOW)).challenges.length, 0);
+  let posted = '';
+  await shareRun(kv, 'zed', { kind: 'daily' }, NOW, async (t) => {
+    posted = t;
+  });
+  assert.match(posted, /race my ghost/);
+  const t = await getToday(kv, 'amy', NOW);
+  assert.equal(t.challenges[0]?.username, 'zed');
+  assert.deepEqual(t.challenges[0]?.log, courseFor(DAY).parLog);
+});

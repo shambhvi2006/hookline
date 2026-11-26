@@ -173,3 +173,8 @@ Works on mobile + desktop, no console errors, deterministic sim tests pass, and 
 - Boards that allow powers (modes, endless, community levels) come in two: fair (power-free runs only, default; ghosts and `rank` come from it) and open ("with powers", any run). Keys: `mlbf/mbestf`, `elbf/ebestf`, `lvlbf/lvbestf` (fair) next to the old open keys. `recordBest` in service.ts writes both. Run responses carry `ranked` (false = power run) and `openRank`. Daily and boss boards are power-free already.
 - GET /api/watch?kind&user[&open&mode&index&id] (shared/service/watch.ts) returns the stored run behind a board row. Leaderboard: tap a row → Play `{ watch }` plays the log back (nothing recorded or submitted); tap to stop.
 - Release feedback (client only): rope angle past vertical at let-go → PERFECT (0.62–0.92 rad; par runs release at ~0.76) / GOOD / EARLY / LATE, PERFECT ×n streak with a soft sound.
+
+## Ghost challenges and streak rewards (Nov 26)
+- Sharing a daily result (POST /api/share kind daily) also registers a ghost challenge: `chal:{day}` zset (member = user, score = −time, newest first). The comment ends with "tap 👻 Race and pick u/name". Today returns `challenges` (newest 6, each with the challenger's current best log).
+- Play (daily): a "👻 Race a challenger" chip (top left, between runs) cycles through challengers; the chosen ghost is tagged 👻 and the finish screen says whether you beat them.
+- Streak rewards: `STREAK_REWARDS` {3: 30, 7: 75, 14: 150, 30: 300} coins, paid by the daily payout on the day the streak reaches a milestone (`Earned.streak` guards repeats). The ready screen shows the streak and the next reward. Skies: Aurora at a 3-day streak, Ember Week at 7.

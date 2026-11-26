@@ -33,6 +33,8 @@ export type TodayResponse = {
   stats: { players: number; attempts: number; finishes: number };
   /** the player just above you on the board (or the slowest finisher if you haven't finished) */
   rival: Ghost | null;
+  /** ghost challenges shared today (newest first): race one from the game */
+  challenges: Ghost[];
   /** logged-in players active in the last couple of minutes */
   live: number;
 };

@@ -32,6 +32,8 @@ const K = {
   look: (user: string) => `look:${user}`,
   streak: (user: string) => `streak:${user}`,
   bestRank: (user: string) => `bestrank:${user}`,
+  /** ghost challenges posted today: member = user, score = -time (newest first) */
+  challenges: (day: string) => `chal:${day}`,
   artReport: (target: string, reporter: string) => `artrep:${target}:${reporter}`,
   artReports: 'artreports',
   artBlocked: (user: string) => `artblock:${user}`,
@@ -182,6 +184,7 @@ export const getToday = async (kv: KV, user: string | null, now: Date): Promise<
   return {
     type: 'today',
     rival,
+    challenges: await readChallenges(kv, day),
     live: await liveCount(kv, now),
     day,
     worldId: WORLD_ID,
@@ -260,6 +263,7 @@ export const submitRun = async (kv: KV, user: string, body: unknown, now: Date):
     finished: r.finished,
     medal: r.scoreTicks !== null ? medalFor(r.scoreTicks, parTicks) : null,
     stars: r.stars,
+    streak: streakCount,
   });
   return {
     type: 'run',
@@ -309,6 +313,26 @@ export const readBoard = async (
     }
   }
   return { rows, me, players: await kv.zCard(boardKey) };
+};
+
+export const MAX_CHALLENGES = 6;
+
+/** Registers today's best as a ghost challenge (done when you share it). */
+export const addChallenge = async (kv: KV, user: string, now: Date): Promise<void> => {
+  await kv.zAdd(K.challenges(dayOf(now)), user, -now.getTime());
+};
+
+/** The newest challenges today, each with the challenger's current best run. */
+export const readChallenges = async (kv: KV, day: string): Promise<Ghost[]> => {
+  const raw = await kv.zRange(K.challenges(day), 0, MAX_CHALLENGES - 1);
+  const [bests, looks] = await Promise.all([kv.mGet(raw.map((m) => K.best(day, m.member))), looksFor(kv, raw.map((m) => m.member))]);
+  const ranks = await Promise.all(raw.map((m) => rankOf(kv, day, m.member)));
+  const out: Ghost[] = [];
+  raw.forEach((m, i) => {
+    const b = parseBest(bests[i]);
+    if (b) out.push({ username: m.member, rank: ranks[i] ?? 0, score: b.score, stars: b.stars, log: b.log, look: looks[i] ?? null });
+  });
+  return out;
 };
 
 /** Board keys: the run that holds a place (`best`) and the sorted set (`board`). */

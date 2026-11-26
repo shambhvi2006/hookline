@@ -5,7 +5,7 @@ import type { Progress } from '../../shared/swinger';
 import { read, write } from './storage';
 import { THEME } from './theme';
 
-export type SkyId = 'sunset' | 'aurora' | 'rain' | 'dawn' | 'snow' | 'retro';
+export type SkyId = 'sunset' | 'aurora' | 'rain' | 'dawn' | 'snow' | 'retro' | 'ember';
 export type SkyFx = 'none' | 'aurora' | 'rain' | 'snow' | 'grid';
 type Key = { at: number; top: number; bottom: number; haze: number };
 
@@ -126,6 +126,20 @@ export const SKIES: readonly Sky[] = [
     ],
     city: { ...BASE_CITY, building: 0x14082e, buildingSide: 0x0c041e, roofTop: 0x2a0f55, buildingEdge: 0x00e5ff, window: 0x00e5ff, windowOff: 0x231048, farBuilding: 0x1a0838, midBuilding: 0x1e0a40, farWindow: 0x3a1a6a, midWindow: 0x4a1f80 },
     fx: 'grid',
+    sun: true,
+    moon: false,
+  },
+  {
+    id: 'ember',
+    name: 'Ember Week',
+    unlock: { label: 'Play 7 days in a row', test: (p) => p.streak >= 7 },
+    keys: [
+      { at: 0, top: 0x3a1206, bottom: 0xff7a1a, haze: 0xffa43a },
+      { at: 0.45, top: 0x240a10, bottom: 0xb8321a, haze: 0xd8582a },
+      { at: 1, top: 0x0e0508, bottom: 0x4a1410, haze: 0x7a2416 },
+    ],
+    city: { ...BASE_CITY, building: 0x2a1216, buildingSide: 0x1c0a0e, roofTop: 0x4a1e1a, buildingEdge: 0xffb347, window: 0xffcf6a, windowOff: 0x3a1a1a, farBuilding: 0x2a0e10, midBuilding: 0x34121a, farWindow: 0x5a2418, midWindow: 0x7a321c },
+    fx: 'none',
     sun: true,
     moon: false,
   },

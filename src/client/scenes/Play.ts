@@ -52,8 +52,8 @@ import type { PlayTarget } from '../game/levelStore';
 import { fetchEndless, fetchToday, fetchWeekly, postEndlessRun, postLevelRun, postModeRun, postRun, postWeeklyRun, shareResult } from '../game/api';
 import { levelStars, loadStars, recordDailyStars, recordLevelStars } from '../game/stars';
 import { applyCoins, equippedPower, loadWallet } from '../game/wallet';
-import { POWER_INFO } from '../../shared/wallet';
-import type { CoinsInfo, WatchResponse, WeeklyResponse } from '../../shared/api';
+import { POWER_INFO, STREAK_REWARDS, nextStreakReward } from '../../shared/wallet';
+import type { CoinsInfo, Ghost, WatchResponse, WeeklyResponse } from '../../shared/api';
 import type { EndlessResponse, TodayResponse } from '../../shared/api';
 import type { DayRecord } from '../game/storage';
 import { drawRope, drawSwinger, drawTrail, fillPoly } from '../game/swingerDraw';
@@ -66,7 +66,7 @@ import { RES, uiCamera, vh, vw } from '../game/view';
 import { GATE_COLORS, TWIST_INFO, drawCat, drawColorShape, drawDrop, drawFlood, drawGate, drawMover, drawPaint, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
 
 type Mode = 'ready' | 'run' | 'dead' | 'won';
-type OtherGhost = { username: string; rank: number; look: Look | null; path: Pt[]; rival?: boolean };
+type OtherGhost = { username: string; rank: number; look: Look | null; path: Pt[]; rival?: boolean; challenge?: boolean; score?: number };
 type Effect = { kind: 'burst' | 'firework'; x: number; y: number; start: number; color: number };
 type Pt = { x: number; y: number };
 
@@ -301,6 +301,10 @@ export class Play extends Phaser.Scene {
   private releaseAt = -9999;
   private perfects = 0;
   private perfectRun = 0;
+  /** ghost challenges shared today; chalIdx = the one you're racing (-1 = none) */
+  private challenges: Ghost[] = [];
+  private chalIdx = -1;
+  private chalBtn!: Phaser.GameObjects.Text;
 
   constructor() {
     super('Play');
@@ -366,6 +370,8 @@ export class Play extends Phaser.Scene {
     this.endlessServer = null;
     this.weeklyServer = null;
     this.others = [];
+    this.challenges = [];
+    this.chalIdx = -1;
     this.lastRun = null;
     this.chunks = [];
     this.chunkMap = new Map();
@@ -416,6 +422,12 @@ export class Play extends Phaser.Scene {
     this.bestTag = text(11, THEME.gold, '800').setOrigin(0.5, 1);
     this.flowText = text(20, '#7cf7d4', '800').setOrigin(0.5, 0);
     this.releaseText = text(17, '#7cf7d4', '800').setOrigin(0.5, 0);
+    this.chalBtn = text(13, THEME.hud, '800').setPadding(12, 12, 12, 12).setBackgroundColor('#b98cff33').setInteractive({ useHandCursor: true }).setVisible(false);
+    this.chalBtn.on('pointerup', () => {
+      if (this.mode === 'run') return;
+      sfx.click();
+      this.pickChallenge(this.chalIdx + 1 >= this.challenges.length ? -1 : this.chalIdx + 1);
+    });
     this.watchText = text(14, '#0b0e1c', '800').setOrigin(0.5, 1).setAlign('center').setPadding(16, 10, 16, 10).setBackgroundColor('#ffd84a').setShadow(0, 0, '#000', 0);
     this.shareBtn = text(16, '#0b0e1c', '800')
       .setOrigin(0.5, 0)
@@ -441,7 +453,7 @@ export class Play extends Phaser.Scene {
     this.serverText = text(13, THEME.hud, '700').setOrigin(0.5, 0).setAlign('center');
     this.tipText = text(16, THEME.gold, '800').setOrigin(0.5, 0).setAlign('center');
     this.buildDock(text);
-    this.tagTexts = [0, 1, 2].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
+    this.tagTexts = [0, 1, 2, 3].map(() => text(11, THEME.hudMuted, '700').setOrigin(0.5, 1));
     this.hideArt = loadHideArt();
     this.hiddenArtists = loadHiddenArtists();
     const skyObjs = [this.sky, ...this.layers.map((l) => l.sprite)];
@@ -468,6 +480,7 @@ export class Play extends Phaser.Scene {
       this.flowText,
       this.releaseText,
       this.watchText,
+      this.chalBtn,
       this.serverText,
       ...this.tagTexts,
       this.starText,
@@ -604,6 +617,7 @@ export class Play extends Phaser.Scene {
       .map((g) => ({ username: g.username, rank: g.rank, look: g.look, path: trace(this.course, g.log) }));
     // your rival: the player just above you (beat them and you move up a place)
     if (t.rival) this.others.push({ username: t.rival.username, rank: t.rival.rank, look: t.rival.look, path: trace(this.course, t.rival.log), rival: true });
+    this.challenges = (t.challenges ?? []).filter((g) => g.username !== t.username);
     const best = t.me.best;
     if (best && (this.record.bestScore === null || best.score < this.record.bestScore)) {
       this.record.bestScore = best.score;
@@ -721,6 +735,7 @@ export class Play extends Phaser.Scene {
         saveServerProgress(res.rank, res.streak);
         t.me.rank = res.rank ?? t.me.rank;
         t.me.streak = res.streak;
+        t.me.attempts++;
         t.stats.players = Math.max(t.stats.players, res.players);
       }
     });
@@ -812,6 +827,37 @@ export class Play extends Phaser.Scene {
       this.resetRun();
       this.mode = 'run';
     }
+  }
+
+  /** Race a challenger's ghost (or none). Replaces the previous challenge ghost. */
+  private pickChallenge(i: number): void {
+    this.others = this.others.filter((o) => !o.challenge);
+    const g = this.challenges[i];
+    this.chalIdx = g ? i : -1;
+    if (g) this.others.push({ username: g.username, rank: g.rank, look: g.look, path: trace(this.course, g.log), challenge: true, score: g.score });
+  }
+
+  /** How your finish compares with the challenger you're racing. */
+  private challengeLine(score: number): string {
+    const c = this.others.find((o) => o.challenge);
+    if (!c || c.score === undefined) return '';
+    const d = c.score - score;
+    return d > 0 ? `👻 You beat u/${c.username} by ${fmt(d)}s!\n` : d === 0 ? `👻 Dead heat with u/${c.username}!\n` : `👻 u/${c.username} is still ${fmt(-d)}s faster\n`;
+  }
+
+  /** Daily streak and the next reward. */
+  private streakLine(): string {
+    const sv = this.server;
+    if (!sv?.username) return '';
+    const s = sv.me.streak;
+    const played = sv.me.attempts > 0;
+    if (s === 0) return `🔥 Play 3 days in a row for +${STREAK_REWARDS[3]} 🪙`;
+    if (!played) {
+      const r = STREAK_REWARDS[s + 1];
+      return `🔥 ${s}-day streak · play today for day ${s + 1}${r ? ` (+${r} 🪙)` : ''}`;
+    }
+    const next = nextStreakReward(s);
+    return `🔥 ${s}-day streak${next ? ` · ${next.days} days = +${next.coins} 🪙` : ''} · see you tomorrow`;
   }
 
   /** Back to your own runs on the same course. */
@@ -1769,7 +1815,7 @@ export class Play extends Phaser.Scene {
       if (tag) {
         const on = !!q && this.mode !== 'dead' && q.x > view.x && q.x < view.right;
         tag.setVisible(on);
-        if (q && on) tag.setText(o.rival ? `rival · #${o.rank} ${o.username}` : `#${o.rank} ${o.username}`).setPosition((q.x - view.x) * this.zoom, (q.y - view.y) * this.zoom - 24 * this.zoom);
+        if (q && on) tag.setText(o.challenge ? `👻 ${o.username}` : o.rival ? `rival · #${o.rank} ${o.username}` : `#${o.rank} ${o.username}`).setPosition((q.x - view.x) * this.zoom, (q.y - view.y) * this.zoom - 24 * this.zoom);
       }
     });
     const best = this.ghostAt(this.bestPath, ghostTick, alpha);
@@ -2049,6 +2095,15 @@ export class Play extends Phaser.Scene {
         .setVisible(true);
     } else this.powerText.setVisible(tg.kind === 'endless' && this.mode !== 'run').setText('⚡ no power · tap POWERS').setBackgroundColor('#ffffff14');
     this.starText.setY(this.powerText.visible ? this.powerText.y + 26 : this.powerText.y);
+    const chal = tg.kind === 'daily' && this.mode !== 'run' && !this.watch && this.challenges.length > 0;
+    this.chalBtn.setVisible(chal);
+    if (chal) {
+      const g = this.challenges[this.chalIdx];
+      this.chalBtn
+        .setText(g ? `👻 Racing u/${g.username} · ${fmt(g.score)}s  ▸` : `👻 Race a challenger (${this.challenges.length})  ▸`)
+        .setBackgroundColor(g ? '#b98cff66' : '#b98cff33')
+        .setPosition(this.powerText.x, this.powerText.y);
+    }
     if (tg.kind === 'mode' && this.modeLv && this.modeLv.total > 0 && this.mode !== 'ready') {
       const lv = this.modeLv;
       const have = MODE_INFO[tg.mode].goal === 'paint' ? p.paints : p.cats;
@@ -2176,9 +2231,11 @@ export class Play extends Phaser.Scene {
               lead ? `#1 today: ${lead.username} · ${fmt(lead.score)}s` : 'No one has finished today yet. Be first!',
               (sv.live > 1 ? `🟢 ${sv.live} swinging now · ` : '') +
                 `${sv.stats.players} ${sv.stats.players === 1 ? 'player' : 'players'}` +
-                (sv.me.rank ? ` · you're #${sv.me.rank}` : '') +
-                (sv.me.streak > 1 ? ` · ${sv.me.streak}-day streak` : ''),
-            ].join('\n')
+                (sv.me.rank ? ` · you're #${sv.me.rank}` : ''),
+              this.streakLine(),
+            ]
+              .filter(Boolean)
+              .join('\n')
           : '',
       )
       .setVisible(this.mode === 'ready' && !!sv && tg.kind === 'daily');
@@ -2259,7 +2316,8 @@ export class Play extends Phaser.Scene {
       this.msg.setText(tg.kind === 'test' ? 'Cleared! ✓' : tg.kind === 'mode' ? `${'★'.repeat(this.runStars)}${'☆'.repeat(3 - this.runStars)}  ${fmt(p.tick)}s` : `${fmt(score)}s`).setVisible(true);
       this.msg2
         .setText(
-          medalLine +
+          (tg.kind === 'daily' ? this.challengeLine(score) : '') +
+            medalLine +
             `${fmt(p.tick)}s${p.stars ? `  −  ${p.stars}★` : ''}${vs}` +
             (tg.kind === 'test' ? '\nNow you can publish it.' : '') +
             `${score === this.record.bestScore && tg.kind !== 'test' ? '\nnew best!' : ''}\n${this.rankLine()}tap to go again` +

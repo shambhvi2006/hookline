@@ -57,8 +57,8 @@ export const equipPower = (w: Wallet, id: PowerId | null): Wallet | string => {
 // ---------------------------------------------------------------- earning
 
 /** What has already been paid out today, per player (so replays of the same day pay once). */
-export type Earned = { played: boolean; finished: boolean; medal: Medal | null; stars: number; metres: number; levels: string[] };
-export const newEarned = (): Earned => ({ played: false, finished: false, medal: null, stars: 0, metres: 0, levels: [] });
+export type Earned = { played: boolean; finished: boolean; medal: Medal | null; stars: number; metres: number; levels: string[]; streak: number };
+export const newEarned = (): Earned => ({ played: false, finished: false, medal: null, stars: 0, metres: 0, levels: [], streak: 0 });
 
 export const parseEarned = (v: unknown): Earned => {
   const e = newEarned();
@@ -71,6 +71,7 @@ export const parseEarned = (v: unknown): Earned => {
     stars: typeof o.stars === 'number' ? o.stars : 0,
     metres: typeof o.metres === 'number' ? o.metres : 0,
     levels: Array.isArray(o.levels) ? o.levels.filter((x): x is string => typeof x === 'string').slice(-200) : [],
+    streak: typeof o.streak === 'number' ? o.streak : 0,
   };
 };
 
@@ -85,6 +86,15 @@ export const EARN = {
   modeStar: 5, // each new star on a mode level
 } as const;
 
+/** Daily streak rewards: coins on the day your streak reaches each milestone. */
+export const STREAK_REWARDS: Readonly<Record<number, number>> = { 3: 30, 7: 75, 14: 150, 30: 300 };
+export const STREAK_MILESTONES = Object.keys(STREAK_REWARDS).map(Number);
+/** The next milestone above `streak` (null after the last one). */
+export const nextStreakReward = (streak: number): { days: number; coins: number } | null => {
+  const d = STREAK_MILESTONES.find((m) => m > streak);
+  return d === undefined ? null : { days: d, coins: STREAK_REWARDS[d]! };
+};
+
 export type Payout = { coins: number; reasons: string[]; earned: Earned };
 
 const MEDAL_RANK: Record<Medal, number> = { bronze: 1, silver: 2, gold: 3 };
@@ -93,7 +103,7 @@ const MEDAL_RANK: Record<Medal, number> = { bronze: 1, silver: 2, gold: 3 };
 export const payout = (
   prev: Earned,
   run:
-    | { kind: 'daily'; finished: boolean; medal: Medal | null; stars: number }
+    | { kind: 'daily'; finished: boolean; medal: Medal | null; stars: number; streak?: number }
     | { kind: 'endless'; metres: number }
     | { kind: 'level'; id: string; cleared: boolean; ownLevel: boolean }
     | { kind: 'weekly'; firstFinish: boolean }
@@ -112,6 +122,12 @@ export const payout = (
     add(EARN.firstRun, 'first run today');
   }
   if (run.kind === 'daily') {
+    const s = run.streak ?? 0;
+    const reward = STREAK_REWARDS[s];
+    if (reward && e.streak < s) {
+      e.streak = s;
+      add(reward, `${s}-day streak`);
+    }
     if (run.finished && !e.finished) {
       e.finished = true;
       add(EARN.finish, 'finished today');
