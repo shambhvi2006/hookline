@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { context } from '@devvit/web/client';
 import { setBootLevel } from './game/levelStore';
 import { pruneOldDays } from './game/storage';
-import { unlock } from './game/sfx';
+import { audioTap, unlock } from './game/sfx';
 import { RES } from './game/view';
 import { Builder } from './scenes/Builder';
 import { Powers } from './scenes/Powers';
@@ -53,7 +53,7 @@ document.addEventListener('DOMContentLoaded', () => {
   for (const ev of ['pointerdown', 'keydown', 'touchend'] as const) document.addEventListener(ev, unlock, { capture: true, passive: true });
 
   // local debugging only (never on reddit.com)
-  if (location.hostname === 'localhost') Object.assign(window, { __hookline: game });
+  if (location.hostname === 'localhost') Object.assign(window, { __hookline: game, __hooklineAudio: audioTap });
 });
 
 function postLevelId(): string | null {

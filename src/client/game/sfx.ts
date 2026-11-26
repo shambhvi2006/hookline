@@ -13,6 +13,7 @@ const VOLUME = 0.6;
 
 let ctx: AudioContext | null = null;
 let master: GainNode | null = null;
+let comp: DynamicsCompressorNode | null = null;
 let echo: GainNode | null = null; // send bus into a soft feedback delay
 let noiseBuf: AudioBuffer | null = null;
 let muted = read(MUTE_KEY) === true;
@@ -77,7 +78,7 @@ export const unlock = (): void => {
       const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AC) return;
       ctx = new AC();
-      const comp = ctx.createDynamicsCompressor();
+      comp = ctx.createDynamicsCompressor();
       comp.threshold.value = -18;
       comp.connect(ctx.destination);
       master = ctx.createGain();
@@ -103,6 +104,14 @@ export const unlock = (): void => {
   } catch {
     ctx = null;
   }
+};
+
+/** Local recording (localhost only, see game.ts): the game's sound as a MediaStream. */
+export const audioTap = (): MediaStream | null => {
+  if (!ctx || !comp) return null;
+  const d = ctx.createMediaStreamDestination();
+  comp.connect(d);
+  return d.stream;
 };
 
 export const isMuted = (): boolean => muted;
