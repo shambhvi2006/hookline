@@ -1282,7 +1282,7 @@ export class Play extends Phaser.Scene {
     const big = Math.min(w, h) < 420 ? 26 : 32;
     this.msg.setFontSize(big);
     this.tipText.setPosition(w / 2, Math.max(118, h * 0.16)).setWordWrapWidth(w - 40);
-    this.popText.setWordWrapWidth(w - 40).setAlign('center');
+    this.popText.setX(w / 2).setWordWrapWidth(w - 40).setAlign('center');
     this.layoutDock();
   }
 
