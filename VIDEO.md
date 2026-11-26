@@ -38,3 +38,31 @@ Speak the voiceover over the clips afterwards (or add it as captions). Keep musi
 - Keep every clip short and moving; no menus held for more than 2 seconds.
 - Make sure no real usernames you don't have permission to show appear in the video (use your own and friends' accounts).
 - Captions help: many judges watch muted.
+
+## Final voiced video (Nov 26)
+
+`video/hookline-demo-voiced.webm` (not in git): about 2:45, portrait, recorded from the real game with the game's own sound, a voiceover (macOS "Samantha" voice) and subtitles. Upload it to YouTube as Unlisted.
+
+| # | On screen | Voiceover (also shown as a subtitle) |
+|---|---|---|
+| 1 | Title card over the daily start screen | "This is Hookline. A one-button swinging game that lives right inside a Reddit post." |
+| 2 | Daily start screen with today's twist | "Every day there is a new course, the same for everyone on Reddit, with its own twist." |
+| 3 | Daily run begins (racing a 👻 challenger) | "Hold anywhere to grab the glowing hook. Let go to fly." |
+| 4 | FLOW and PERFECT counters climbing | "Chain your grabs to build flow, and the music builds with you. Let go at just the right moment, and the game tells you: perfect." |
+| 5 | The 👻 skyrunner ghost swinging alongside | "Here I'm racing another player's ghost, from a challenge they shared in the comments." |
+| 6 | Finish: "You beat u/skyrunner by 0.33s!", gold medal, level map | "I beat them by a third of a second, and got gold. One tap shares my time back to the thread, as a challenge for everyone else." |
+| 7 | A crash, then an instant restart | "Crash, and you're swinging again instantly. No loading, no waiting." |
+| 8 | Fair leaderboard (⚖ FAIR / ⚡ WITH POWERS) | "Every run is replayed on the server, so nobody can fake a score. And powers never count on the fair board. The best swinger wins." |
+| 9 | Watching the #1 player's run | "Tap anyone on the board, to watch exactly how they did it." |
+| 10 | Endless city, zone by zone | "Endless mode is one never-ending city per day. It gets meaner the further you go." |
+| 11 | The seven mode packs | "Then there are seven mode packs, each built around one idea. Floods. Spikes. Colour gates. Moon gravity. Cranes. Wind. And lights out." |
+| 12 | Colour Rush first-time demo: ▶ HOW TO PLAY | "The first time you open a pack, the game shows you how it works." |
+| 13 | Demo part 2: ✕ HOW YOU CRASH (wrong colour at a gate) | "And exactly how you'll crash." |
+| 14 | Moon Swing level 1 | "Moon Swing has low gravity, for huge, floaty arcs." |
+| 15 | Lights Out level 1 | "In Lights Out, the city goes dark. Only the hooks glow." |
+| 16 | Flood level 2 cleared: stars panel with Redo / Next | "Every level has three stars to earn. Then it's straight on to the next one." |
+| 17 | Powers shop | "Coins buy powers, like super jump, air dash, a shield, or a longer rope, for Endless and community levels." |
+| 18 | Daily rewards: collecting day 1 | "Coming back every day pays off, with a seven-day calendar of rewards, and a chest on day seven." |
+| 19 | Swinger creator: bodies, faces, ropes, presets | "Make your swinger your own. Bodies, faces, colours, ropes and trails, or draw your own pixel character." |
+| 20 | Level builder | "And build your own levels. Clear it yourself, and it's published as its own Reddit post, for the whole community to play." |
+| 21 | End card | "A new course every day. See you on the rooftops." |
