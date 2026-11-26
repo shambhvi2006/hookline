@@ -8,7 +8,7 @@ import { BOSS_CLEARANCE, generateCourse } from './generator.ts';
 import type { GenOptions } from './generator.ts';
 import { hashString } from './math.ts';
 import { replayCourse } from './replay.ts';
-import type { RunResult, Twist } from './types.ts';
+import type { DeathCause, InputLog, RunResult, Twist } from './types.ts';
 
 export const MODE_IDS = ['flood', 'spikes', 'colour', 'moon', 'crane', 'gusts', 'dark'] as const;
 export type ModeId = (typeof MODE_IDS)[number];
@@ -24,6 +24,50 @@ export const MODE_INFO: Record<ModeId, { name: string; icon: string; color: numb
   dark: { name: 'Lights Out', icon: '◉', color: 0xffa94d, blurb: 'The city is dark. Only the hooks glow.', unlock: 22, goal: 'time' },
 };
 
+
+/** What to do and how you crash, shown with the demo runs. */
+export const MODE_HOW: Record<ModeId, { how: string; die: string; deaths: readonly DeathCause[] }> = {
+  flood: { how: 'Keep moving forward and grab the 🐱 cats. The water rises behind you.', die: 'Too slow, and the flood catches you.', deaths: ['drowned'] },
+  spikes: { how: 'Swing through the gap: spikes below and spikes hanging above.', die: 'Touch a spike and you crash.', deaths: ['spiked'] },
+  colour: { how: 'A coloured hook paints you its colour (● ▲ ■). Gates only let the same colour through.', die: 'Hit a gate in the wrong colour and you crash.', deaths: ['gate'] },
+  moon: { how: 'Low gravity: you fly higher and fall slower. Let go a little earlier.', die: 'Float too far past the hooks and you fall.', deaths: ['fell', 'wall', 'spiked'] },
+  crane: { how: 'Hooks slide on cranes. Watch where the hook will be, not where it is.', die: 'Miss a moving hook and you drop.', deaths: ['fell', 'hit', 'wall', 'spiked'] },
+  gusts: { how: 'Wind zones push you up, down or back. Keep your speed through them.', die: 'The wind can blow you into a wall or the street.', deaths: ['fell', 'wall', 'spiked'] },
+  dark: { how: 'The city is dark. Follow the glowing hooks and your own light.', die: 'Buildings show up late. Hit one and you crash.', deaths: ['wall', 'fell', 'spiked'] },
+};
+
+const crashCache = new Map<string, InputLog>();
+
+/**
+ * A run that crashes the way this mode kills you, for the demo: the par run, with your timing
+ * slipping from some point on. Picks the first slip that dies of one of the mode's own causes
+ * after a third of the level; falls back to any crash. Deterministic, cached per level.
+ */
+export const demoCrashLog = (lv: ModeLevel): InputLog => {
+  const key = `${lv.mode}:${lv.index}`;
+  const hit = crashCache.get(key);
+  if (hit) return hit;
+  const want = MODE_HOW[lv.mode].deaths;
+  const log = lv.parLog;
+  const minX = lv.course.end * 0.3;
+  let fallback: InputLog | null = null;
+  for (let k = 1; k < log.length; k++) {
+    for (const slip of [24, 48, -18]) {
+      const v = log.map((e, i) => (i >= k ? { ...e, t: e.t + slip } : e));
+      if (v.some((e, i) => i > 0 && e.t <= v[i - 1]!.t) || v[0]!.t < 1) continue;
+      const r = replayCourse(lv.course, v);
+      if (!r.deathCause || r.deathX === null || r.deathX < minX) continue;
+      if (want.includes(r.deathCause)) {
+        crashCache.set(key, v);
+        return v;
+      }
+      fallback ??= v;
+    }
+  }
+  const out = fallback ?? [{ t: 1, hold: false, choice: 'auto' as const }];
+  crashCache.set(key, out);
+  return out;
+};
 
 export const isModeId = (v: unknown): v is ModeId => typeof v === 'string' && (MODE_IDS as readonly string[]).includes(v);
 

@@ -26,15 +26,15 @@ Speak the voiceover over the clips afterwards (or add it as captions). Keep musi
 | 6 | 1:05–1:15 | Tap 👻 Race a challenger, pick someone, race their ghost (tagged 👻). | "Anyone can pick your ghost and race you." |
 | 7 | 1:15–1:30 | Ranks: the daily board, then tap a player and watch their run play back. | "Tap anyone on the leaderboard to watch exactly how they did it. Every score is re-simulated on the server, so nobody can fake a time." |
 | 8 | 1:30–1:45 | ENDLESS tab: swing a few zones, the zone banner (Crane Yard, Colour Gates), passing your best flag. | "Endless: one never-ending city per day that gets meaner the further you go." |
-| 9 | 1:45–2:00 | MODES: the 7 packs; play Flood 1 (rising water, saving cats), clear it, tap straight into level 2. Quick flash of Moon Swing or Lights Out. | "Seven packs of handmade-feeling levels: floods, colour gates, moon gravity, lights out. Stars unlock the next pack." |
-| 10 | 2:00–2:10 | BOSS tab: the weekly boss banner and countdown. | "And every week, a boss course for the whole subreddit." |
+| 9 | 1:45–2:00 | MODES: open Colour Rush for the first time: the demo plays HOW TO PLAY, then HOW YOU CRASH (wrong colour at a gate). Then clear level 1 and tap straight into level 2. | "Seven packs, each built around one idea. The first time you open one, the game shows you how it works, and exactly how you'll crash." |
+| 10 | 2:00–2:10 | 🎁 REWARDS: the 7-day calendar, tap Collect, coins jump. | "Come back every day for a reward; day seven is a chest." |
 | 11 | 2:10–2:22 | POWERS shop, then the leaderboard's FAIR / WITH POWERS tabs. | "Earn coins to buy powers for Endless and levels, but the fair board only counts runs without powers, so the best swinger always wins." |
 | 12 | 2:22–2:35 | SWINGER creator: flip through bodies and faces, a pixel drawing, then LEVELS: the builder placing hooks, publish = its own Reddit post. | "Make your swinger yours, build your own levels, and publish them as posts for the community." |
 | 13 | 2:35–2:45 | Back in the feed: the daily post and the app's recap comment. End card: "Hookline · new course every day · r/<your subreddit>". | "A new course every day. See you on the rooftops." |
 
 ## Tips
 
-- The judges score **Delightful UX, Polish, Reddit-y and Daily Content**: shots 2–4 are UX, 3/5/8 polish, 5–7 and 12–13 Reddit-y, 5/8/10 daily content. If you need to cut time, shorten 10–12, never 2–7.
+- The judges score **Delightful UX, Polish, Reddit-y and Daily Content**: shots 2–4 and 9 are UX, 3/5/8 polish, 5–7 and 12–13 Reddit-y, 5/8/10 daily content. If you need to cut time, shorten 10–12, never 2–7.
 - Keep every clip short and moving; no menus held for more than 2 seconds.
 - Make sure no real usernames you don't have permission to show appear in the video (use your own and friends' accounts).
 - Captions help: many judges watch muted.

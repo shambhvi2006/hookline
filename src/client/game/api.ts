@@ -13,8 +13,6 @@ import type {
   PublishResponse,
   RunResponse,
   TodayResponse,
-  WeeklyResponse,
-  WeeklyRunResponse,
   ModeRunResponse,
 } from '../../shared/api';
 import type { InputLog, Power } from '../../shared/sim';
@@ -108,15 +106,6 @@ export const publishLevel = async (req: PublishRequest): Promise<{ ok: PublishRe
   }
 };
 
-// ---------------------------------------------------------------- weekly boss
-
-export const fetchWeekly = (): Promise<WeeklyResponse | null> => call<WeeklyResponse>('/api/weekly', 'weekly');
-
-export const postWeeklyRun = (week: string, log: InputLog): Promise<WeeklyRunResponse | null> =>
-  call<WeeklyRunResponse>('/api/weekly/run', 'weeklyRun', { method: 'POST', body: JSON.stringify({ week, log }) });
-
-export const fetchWeeklyBoard = (): Promise<LeaderboardResponse | null> => call<LeaderboardResponse>('/api/weekly/leaderboard', 'leaderboard');
-
 // ---------------------------------------------------------------- modes
 
 export const postModeRun = (mode: string, index: number, log: InputLog, power: Power | null): Promise<ModeRunResponse | null> =>
@@ -129,7 +118,6 @@ export const fetchModeBoard = (mode: string, index: number, open = false): Promi
 
 export type WatchRef =
   | { kind: 'daily' }
-  | { kind: 'weekly' }
   | { kind: 'endless'; open: boolean }
   | { kind: 'mode'; mode: string; index: number; open: boolean }
   | { kind: 'level'; id: string; open: boolean };

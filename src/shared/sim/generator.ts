@@ -27,7 +27,7 @@ const sectionIndex = (f: number): number => {
   for (let k = 0; k < SECTIONS.length; k++) if (f >= SECTIONS[k]!.from) i = k;
   return i;
 };
-/** Weekly boss: everything sits closer to the par line. */
+/** The tightest gaps (hardest mode levels): everything sits closer to the par line. */
 export const BOSS_CLEARANCE = [104, 88, 76, 68, 58, 52] as const;
 let clearance: readonly number[] = CLEARANCE;
 let courseEnd: number = COURSE_END;

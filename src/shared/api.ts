@@ -65,35 +65,6 @@ export type ModeRunResponse = {
   openRank?: number | null;
 };
 
-// ---------------------------------------------------------------- weekly boss
-
-export type WeeklyResponse = {
-  type: 'weekly';
-  /** the Monday that starts this boss week (its id) */
-  week: string;
-  name: string;
-  twist: Twist;
-  /** ms until the week ends (when the response was made) */
-  endsInMs: number;
-  username: string | null;
-  me: { best: BestRun | null; rank: number | null; attempts: number };
-  top: Ghost[];
-  stats: { players: number; attempts: number; finishes: number };
-};
-
-export type WeeklyRunResponse = {
-  type: 'weeklyRun';
-  coins?: CoinsInfo;
-  finished: boolean;
-  ticks: number;
-  stars: number;
-  score: number | null;
-  newBest: boolean;
-  best: number | null;
-  rank: number | null;
-  players: number;
-};
-
 export type RunResponse = {
   type: 'run';
   coins?: CoinsInfo;
@@ -122,13 +93,11 @@ export type LeaderboardResponse = {
   level?: { id: string; name: string; creator: string };
   /** endless board: `score` is metres (higher is better) */
   endless?: boolean;
-  /** weekly boss board */
-  weekly?: { week: string; name: string };
   /** a mode level's board */
   mode?: { mode: string; index: number };
   /**
    * Boards where powers are allowed come in two: 'fair' (power-free runs only, the default)
-   * and 'open' (any run). Absent on power-free boards (daily, boss).
+   * and 'open' (any run). Absent on the daily board (always power-free).
    */
   boards?: 'fair' | 'open';
 };
@@ -154,6 +123,23 @@ export type EndlessResponse = {
 export type CoinsInfo = { earned: number; reasons: string[]; total: number };
 
 export type WalletResponse = { type: 'wallet'; wallet: Wallet; saved: boolean };
+
+/** Daily rewards calendar (see shared/rewards.ts). */
+export type RewardsResponse = {
+  type: 'rewards';
+  day: string;
+  calendar: number[];
+  streak: number;
+  claimedToday: boolean;
+  slot: number;
+  coins: number;
+  /** false when logged out (nothing is saved) */
+  saved: boolean;
+  /** your coin total after this (null when logged out) */
+  total: number | null;
+  /** set by a collect: coins just added */
+  collected?: number;
+};
 
 export type EndlessRunResponse = {
   type: 'endlessRun';

@@ -172,3 +172,17 @@ export const pruneOldDays = (today: string, keepDays = 10): void => {
     // storage unavailable
   }
 };
+
+// ---------------------------------------------------------------- mode demos
+
+const DEMO_KEY = 'hookline:demoSeen';
+/** Whether the how-it-works demo for a pack has been shown (it plays once, then from "?"). */
+export const demoSeen = (mode: string): boolean => {
+  const v = read(DEMO_KEY);
+  return Array.isArray(v) && v.includes(mode);
+};
+export const markDemoSeen = (mode: string): void => {
+  const v = read(DEMO_KEY);
+  const list = Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : [];
+  if (!list.includes(mode)) write(DEMO_KEY, [...list, mode]);
+};

@@ -6,6 +6,7 @@ import { unlock } from './game/sfx';
 import { RES } from './game/view';
 import { Builder } from './scenes/Builder';
 import { Powers } from './scenes/Powers';
+import { Rewards } from './scenes/Rewards';
 import { Modes } from './scenes/Modes';
 import { Creator } from './scenes/Creator';
 import { HowTo } from './scenes/HowTo';
@@ -28,7 +29,7 @@ const config: Phaser.Types.Core.GameConfig = {
   input: { activePointers: 3 },
   render: { antialias: true },
   fps: { target: 60 },
-  scene: [Play, Creator, HowTo, Leaderboard, Levels, Builder, Powers, Modes],
+  scene: [Play, Creator, HowTo, Leaderboard, Levels, Builder, Powers, Modes, Rewards],
 };
 
 document.addEventListener('DOMContentLoaded', () => {

@@ -7,7 +7,6 @@ import { endlessBestKey, parseEndlessBest } from './endless.ts';
 import { levelBestKey } from './levels.ts';
 import { modeBestKey } from './modes.ts';
 import { RunRejected, dailyBestKey, looksFor, parseBest } from './service.ts';
-import { weeklyBestKey } from './weekly.ts';
 
 export type WatchQuery = { kind?: string; user?: string; open?: string; id?: string; mode?: string; index?: string };
 
@@ -20,9 +19,6 @@ export const getWatch = async (kv: KV, q: WatchQuery, now: Date): Promise<WatchR
   switch (q.kind) {
     case 'daily':
       key = dailyBestKey(now, user);
-      break;
-    case 'weekly':
-      key = weeklyBestKey(now, user);
       break;
     case 'endless':
       key = endlessBestKey(now, user, open);

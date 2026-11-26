@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { LEVELS_PER_MODE, MODE_IDS, levelUnlocked, modeLevel, modeUnlocked, starsFor } from './modes.ts';
+import { LEVELS_PER_MODE, MODE_HOW, MODE_IDS, demoCrashLog, levelUnlocked, modeLevel, modeUnlocked, starsFor } from './modes.ts';
 import { replayCourse } from './replay.ts';
 
 void test('every mode level generates, is solvable and three stars are possible', () => {
@@ -38,4 +38,13 @@ void test('stars: finish, then the two- and three-star targets', () => {
   assert.ok(!modeUnlocked('dark', 21) && modeUnlocked('dark', 22));
   assert.ok(!modeUnlocked('crane', 13) && modeUnlocked('crane', 14));
   assert.ok(levelUnlocked([], 0) && !levelUnlocked([0], 1) && levelUnlocked([2], 1));
+});
+
+void test('every pack has a crash demo that dies the way the mode kills you', () => {
+  for (const mode of MODE_IDS) {
+    const lv = modeLevel(mode, 0);
+    const r = replayCourse(lv.course, demoCrashLog(lv));
+    assert.ok(r.deathCause && MODE_HOW[mode].deaths.includes(r.deathCause), `${mode}: crashes by ${r.deathCause}`);
+    assert.ok(r.deathX! > lv.course.end * 0.3, `${mode}: shows some play first`);
+  }
 });

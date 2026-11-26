@@ -150,31 +150,34 @@ Works on mobile + desktop, no console errors, deterministic sim tests pass, and 
 - Bodies: round, tall, small, robot, caped, blob (geometry in swingerDraw `GEO`). Faces: round-eyes, open-face, grin, sharp-eyes, sleepy-eyes, cyclops, shades, mask, visor, helmet. Skin applies to every face except helmet (head in suit colour). `drawHead` draws close-ups for the creator tiles.
 - Creator: tabs in an even 5-column grid, tile grids stretch to fill the row, big standing portrait + swinging preview.
 
-## Weekly boss (Nov 25)
-- One boss course per week (Monday 00:00 UTC → next Monday), `weeklyCourse(weekOf(day), worldId)` in shared/sim/weekly.ts: generator with BOSS_CLEARANCE (tighter), always a non-calm twist (`bossTwist`), noisy-bot finish rate 2–30% (dailies are 5–60%). Named by `bossName(week)`. Power-free.
-- `generateCourse(seed, world, twist, gaps = CLEARANCE)`; the daily path is unchanged (fingerprints pinned).
-- Server (shared/service/weekly.ts): `wbest:{week}:{user}`, `wlb:{week}`, `watt:{week}`, `wstats:{week}`. GET /api/weekly, POST /api/weekly/run {week, log}, GET /api/weekly/leaderboard. First win of the week pays EARN.bossFinish (60 coins).
-- Client: PlayTarget `{kind:'weekly'}`, ⚔ BOSS tab in the mode switch, medals vs the boss par, countdown in the banner, `Leaderboard {weekly:true}`.
+## Weekly boss: removed (Nov 26)
+- The user removed the boss mode (too much going on). `BOSS_CLEARANCE` in generator.ts stays: the hardest mode levels use it. Old `wbest/wlb/watt/wstats` Redis keys are unused.
 
 ## Sections and modes (Nov 25, from the v2 plan)
 - New sim obstacles (shared/sim/features.ts + step.ts): colour hooks (`hook.color` 0–2) set `p.color`; gates (`course.gates`, GATE_W) kill unless your colour matches (colours always paired with shapes ● ▲ ■ in the client); floods (`course.floods`) rise `rise` px/s once you pass x0 (`p.floodTicks`, `floodLevel`); pickups `paint` (Skywriter dots) and `cat` (Flood) only count (`p.paints`, `p.cats`, in RunResult). Death causes `gate`, `drowned`.
 - Placement is always around the par line: gates take the par's colour where it crosses (steady for 40 ticks), flood speed keeps the par 46 px above water (waves of ~900 px), cats sit on the par line, Skywriter shapes are placed where the par paints the most dots.
 - `SectionKind` = rooftops | spikes | cranes | gates | gusts | flood (SECTION_INFO names). `generateCourse(..., opts: GenOptions)` takes `feature`, `from/to`, `end`, `stars`, `cats`, `shape`, `drops`.
 - Endless zones are sections (`zoneKind(k)`): Rooftops, Spike Alley, Rooftops, Crane Yard, Colour Gates, Spike Alley, Gusty Heights, Flood Run, then random (no repeats). Gust winds are laid out before solving; gates/floods after. Mover and flood checks use the whole solved par line (fixes broken cities).
-- Daily features one section per weekday (`featureFor(date)`: Sun gates, Mon rooftops, Tue flood, Wed gates, Thu cranes, Fri spikes, Sat gusts), shown as "FLOOD TUESDAY". The weekly boss features one too (`bossFeature`).
+- Daily features one section per weekday (`featureFor(date)`: Sun gates, Mon rooftops, Tue flood, Wed gates, Thu cranes, Fri spikes, Sat gusts), shown as "FLOOD TUESDAY".
 - Modes (shared/sim/modes.ts): Flood, Spike Alley, Colour Rush, Moon Swing (low-gravity twist), Crane Chaos, Gusty Heights, Lights Out (blackout twist) × 12 levels (Skywriter was dropped Nov 25: the user didn't like it; paint pickups/shapes stay in the sim, unused) (`modeLevel(mode, i)`, seeded, noisy-bot band tightening with i). Stars: 1 finish, 2/3 at `two`/`three` (dots, cats, or ticks) computed from the par run, so ★★★ is always possible. Daily medals give stars too (🥉1 🥈2 🥇3). Packs unlock at 0/3/6/10/14/18/22 stars (low so judges can reach them); level n needs a star on n-1. Powers allowed in modes.
 - Server (shared/service/modes.ts): `stars:{user}` hash (`m:{mode}:{i}`, `d:{day}`), `mbest:{mode}:{i}:{user}`, `mlb:{mode}:{i}`, `matt:...`. GET /api/stars, POST /api/modes/run {mode, index, log, power}, GET /api/modes/leaderboard?mode&index. +5 coins per new star. KV gained `hSet`.
-- Client: scenes/Modes.ts (packs → 12-level grid), game/stars.ts (local + server stars), Play target `{kind:'mode'}` with goal banner, live ✎/🐱 counter, ★ result. After a clear, a tap goes to the next level (last level → back to the pack); the dock has ↻ Retry to stay for ★★★. Mode switch now has 5 tabs: Daily, Boss, Endless, Modes, Levels.
+- Client: scenes/Modes.ts (packs → 12-level grid), game/stars.ts (local + server stars), Play target `{kind:'mode'}` with goal banner, live ✎/🐱 counter, ★ result. After a clear, a tap goes to the next level (last level → back to the pack); the dock has ↻ Retry to stay for ★★★. Mode switch: Daily, Endless, Modes, Levels.
 
 ## Feel (Nov 25)
 - `buzz()` in sfx.ts: short vibration on crash, star, cat, shield save, new best (Android; off when muted or reduced motion). Menu scenes fade in (160 ms); Play doesn't (instant restarts).
 
 ## Fair boards, watch, release feedback (Nov 25)
-- Boards that allow powers (modes, endless, community levels) come in two: fair (power-free runs only, default; ghosts and `rank` come from it) and open ("with powers", any run). Keys: `mlbf/mbestf`, `elbf/ebestf`, `lvlbf/lvbestf` (fair) next to the old open keys. `recordBest` in service.ts writes both. Run responses carry `ranked` (false = power run) and `openRank`. Daily and boss boards are power-free already.
+- Boards that allow powers (modes, endless, community levels) come in two: fair (power-free runs only, default; ghosts and `rank` come from it) and open ("with powers", any run). Keys: `mlbf/mbestf`, `elbf/ebestf`, `lvlbf/lvbestf` (fair) next to the old open keys. `recordBest` in service.ts writes both. Run responses carry `ranked` (false = power run) and `openRank`. The daily board is power-free already.
 - GET /api/watch?kind&user[&open&mode&index&id] (shared/service/watch.ts) returns the stored run behind a board row. Leaderboard: tap a row → Play `{ watch }` plays the log back (nothing recorded or submitted); tap to stop.
 - Release feedback (client only): rope angle past vertical at let-go → PERFECT (0.62–0.92 rad; par runs release at ~0.76) / GOOD / EARLY / LATE, PERFECT ×n streak with a soft sound.
 
 ## Ghost challenges and streak rewards (Nov 26)
 - Sharing a daily result (POST /api/share kind daily) also registers a ghost challenge: `chal:{day}` zset (member = user, score = −time, newest first). The comment ends with "tap 👻 Race and pick u/name". Today returns `challenges` (newest 6, each with the challenger's current best log).
 - Play (daily): a "👻 Race a challenger" chip (top left, between runs) cycles through challengers; the chosen ghost is tagged 👻 and the finish screen says whether you beat them.
-- Streak rewards: `STREAK_REWARDS` {3: 30, 7: 75, 14: 150, 30: 300} coins, paid by the daily payout on the day the streak reaches a milestone (`Earned.streak` guards repeats). The ready screen shows the streak and the next reward. Skies: Aurora at a 3-day streak, Ember Week at 7.
+- Skies: Aurora at a 3-day play streak, Ember Week at 7. (The play-streak coin milestones were replaced by the daily rewards calendar below.)
+
+## Simpler screens, daily rewards, mode demos (Nov 26)
+- Feedback (user + Yash): too much going on, too much text. The start screen now shows only the twist chip, one server line (#1 today · your rank), and HOLD ANYWHERE (its subtitle only for the first 5 attempts). The level map shows after a run, not before. Twist blurbs are hidden for daily/endless. The finish message is medal + new best + rank + tap.
+- Bottom: mode switch Daily / Endless / Modes / Levels; dock = ✦ Swinger · 🎁 Rewards (red dot when today's reward is waiting) · ♛ Ranks. In a mode: ◀ Pack · ↻ Retry · ♛ Ranks. "How to" moved to a "?" button next to mute (in a mode it replays the demo). Powers open from the Rewards page or the power chip.
+- Daily rewards (shared/rewards.ts rules, shared/service/rewards.ts, scenes/Rewards.ts, game/rewards.ts): 7-day calendar DAILY_REWARDS [20,30,40,50,60,80,150]; collect once per UTC day; missing a day starts at day 1 again; after day 7 it loops. Redis `login:{user}` {last, count}. GET /api/rewards, POST /api/rewards/claim. Offline: same rules on localStorage.
+- Mode demos: `MODE_HOW[mode]` {how, die, deaths}. `demoCrashLog(level)` finds a slip of the par run's timing that crashes by one of the mode's own causes after 30% of the level (test-enforced for every pack). Play plays "▶ HOW TO PLAY" (par run) then "✕ HOW YOU CRASH" with captions, at 1.25× speed, via the watch playback; tap skips. It plays automatically the first time you open a pack (`hookline:demoSeen`) and again from "?".

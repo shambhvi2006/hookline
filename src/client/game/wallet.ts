@@ -78,6 +78,9 @@ const act = async (path: string, body: unknown, local: (w: Wallet) => Wallet | s
 export const buy = (id: PowerId): Promise<string | null> => act('/api/wallet/buy', { id }, (w) => buyPower(w, id));
 export const equip = (id: PowerId | null): Promise<string | null> => act('/api/wallet/equip', { id }, (w) => equipPower(w, id));
 
+/** Daily reward without a server: add the coins locally. */
+export const addLocalCoins = (n: number): void => set({ ...wallet, coins: wallet.coins + n });
+
 /** After a verified run: the server tells us the new total. */
 export const applyCoins = (c: CoinsInfo | undefined): void => {
   if (!c) return;

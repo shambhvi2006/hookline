@@ -82,18 +82,9 @@ export const EARN = {
   star: 3, // per star in your best daily run
   metresPerCoin: 20, // endless: 1 coin per 20 m past today's farthest
   levelClear: 15, // first clear of each community level (not your own)
-  bossFinish: 60, // first time you beat this week's boss
   modeStar: 5, // each new star on a mode level
 } as const;
 
-/** Daily streak rewards: coins on the day your streak reaches each milestone. */
-export const STREAK_REWARDS: Readonly<Record<number, number>> = { 3: 30, 7: 75, 14: 150, 30: 300 };
-export const STREAK_MILESTONES = Object.keys(STREAK_REWARDS).map(Number);
-/** The next milestone above `streak` (null after the last one). */
-export const nextStreakReward = (streak: number): { days: number; coins: number } | null => {
-  const d = STREAK_MILESTONES.find((m) => m > streak);
-  return d === undefined ? null : { days: d, coins: STREAK_REWARDS[d]! };
-};
 
 export type Payout = { coins: number; reasons: string[]; earned: Earned };
 
@@ -106,7 +97,6 @@ export const payout = (
     | { kind: 'daily'; finished: boolean; medal: Medal | null; stars: number; streak?: number }
     | { kind: 'endless'; metres: number }
     | { kind: 'level'; id: string; cleared: boolean; ownLevel: boolean }
-    | { kind: 'weekly'; firstFinish: boolean }
     | { kind: 'mode'; newStars: number },
 ): Payout => {
   const e: Earned = { ...prev, levels: [...prev.levels] };
@@ -122,12 +112,6 @@ export const payout = (
     add(EARN.firstRun, 'first run today');
   }
   if (run.kind === 'daily') {
-    const s = run.streak ?? 0;
-    const reward = STREAK_REWARDS[s];
-    if (reward && e.streak < s) {
-      e.streak = s;
-      add(reward, `${s}-day streak`);
-    }
     if (run.finished && !e.finished) {
       e.finished = true;
       add(EARN.finish, 'finished today');
@@ -149,8 +133,6 @@ export const payout = (
     }
   } else if (run.kind === 'mode') {
     if (run.newStars > 0) add(run.newStars * EARN.modeStar, run.newStars === 1 ? 'new star' : 'new stars');
-  } else if (run.kind === 'weekly') {
-    if (run.firstFinish) add(EARN.bossFinish, 'boss beaten');
   } else if (run.cleared && !run.ownLevel && !e.levels.includes(run.id)) {
     e.levels.push(run.id);
     add(EARN.levelClear, 'level cleared');

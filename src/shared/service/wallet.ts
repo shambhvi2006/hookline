@@ -15,7 +15,7 @@ const K = {
 };
 
 export const loadWallet = async (kv: KV, user: string): Promise<Wallet> => parseWallet(parseJson(await kv.get(K.wallet(user)))) ?? newWallet();
-const saveWallet = (kv: KV, user: string, w: Wallet): Promise<void> => kv.set(K.wallet(user), JSON.stringify(w));
+export const saveWallet = (kv: KV, user: string, w: Wallet): Promise<void> => kv.set(K.wallet(user), JSON.stringify(w));
 
 export const getWallet = async (kv: KV, user: string | null): Promise<WalletResponse> => ({
   type: 'wallet',
