@@ -6,7 +6,7 @@
 
 **Links**
 - Play: TODO (demo post on the test subreddit)
-- Video (2–3 min): TODO
+- Video (2–3 min): TODO (script: VIDEO.md)
 - App listing: TODO (developers.reddit.com)
 - Code: TODO
 
@@ -23,19 +23,23 @@ We wanted a game you understand in one second and keep playing for weeks. One bu
 - **Hold to grab, let go to fly.** Your swinger grapples the nearest hook drone, swings, and flies when you release. Tap the left or right edge to choose a *high* or *far* hook instead. Land on rooftops, then tap to hop back up. Touching a wall, spikes or the street ends the run, and a tap restarts in under 300 ms.
 - **A new course every day, the same for everyone.** Six levels from *Warm-up* to *The Gauntlet*, generated from the date. Each day also has a **twist**: wind storm, low gravity, blackout, rush hour, star shower or calm night. Stars take half a second off your time, and boost rings fling you forward. Wrecking balls, drones, bird flocks, fans and falling billboards get in the way.
 - **Race the subreddit.** You race your own best ghost, the par ghost, and the ghosts of today's top two players. Split gates tell you whether you're ahead. A **graveyard** heat map on the progress bar shows where everyone died today.
+- **Ghost challenges.** Sharing your result in the comments also turns your run into a challenge: anyone can tap **👻 Race**, pick you, and race your ghost. The finish screen tells them whether they beat you.
+- **Watch any run.** Tap a player on any leaderboard and their exact run plays back on the same course, so you can see the line the best swingers take.
+- **Skill you can feel.** Every release is rated PERFECT, GOOD, EARLY or LATE from the rope angle, with a chime and a streak count for perfect ones. It never changes the physics, it just teaches the timing that separates good players.
 - **Endless mode.** One endless city per day, the same for everyone. It is built zone by zone as you swing and gets meaner the further you go. The daily board ranks distance. A flag marks your best, and fireworks go off when you pass it.
 - **Community levels.** Build a level from hooks, rooftops, spikes, stars, boosts and hazards. To publish it you have to clear it yourself, and the server re-plays your clear before accepting it. Each level becomes **its own Reddit post** titled with its name. Every level has a fastest board, and there's a **Hardest level** board ranked by the lowest clear rate (at least 20 runs from 5+ players, creator's runs excluded).
 - **A daily post that runs itself.** At midnight UTC the app posts the new course with the date and twist. It comments with yesterday's podium, the endless #1, the deadliest level and the player count, and pins the new post. The feed card shows today's #1, the endless leader, the deadliest level and your streak.
 - **Share your result.** One tap posts a Wordle-style card in the comments: a row of level emoji, your time and medal, your rank and streak. The server writes it from your verified best, so nobody can fake one.
+- **Streaks that pay.** Coins at 3, 7, 14 and 30 days in a row, and new skies at 3 and 7 days.
 - **Feel the flow.** Chain grabs without touching a roof and a FLOW counter climbs, the rope glows and the music builds: every grab plays the next note of a melody. Skim past spikes and you get a "CLOSE!" and a split second of slow motion.
 - **Medals, rivals and a live crowd.** Bronze, silver and gold targets every day, a rival ghost (the player just above you), and a live "N swinging now" count.
 - **A city of named sections.** Endless is built from obstacle sections (Rooftops, Spike Alley, Crane Yard, Colour Gates, Gusty Heights, Flood Run) that arrive as you go further, and each weekday's daily features one: Flood Tuesday, Colour Wednesday, Crane Thursday. Colour gates only let you through if you grabbed a hook of the same colour (every colour also has its own shape, so it never relies on colour alone); floods rise behind you.
-- **Modes.** Seven packs of 12 levels, each built around one obstacle or rule: **Flood** (outrun the rising water, rescue stranded cats), **Spike Alley**, **Colour Rush** (match every gate), **Moon Swing** (low gravity), **Crane Chaos** (every hook moves), **Gusty Heights** (wind) and **Lights Out** (only the hooks glow). 1–3 stars per level; stars from levels and daily medals unlock the next pack.
+- **Modes.** Seven packs of 12 levels, each built around one obstacle or rule: **Flood** (outrun the rising water, rescue stranded cats), **Spike Alley**, **Colour Rush** (match every gate), **Moon Swing** (low gravity), **Crane Chaos** (every hook moves), **Gusty Heights** (wind) and **Lights Out** (only the hooks glow). 1–3 stars per level; clear one and a tap takes you straight to the next. Stars from levels and daily medals unlock the next pack.
 - **Weekly boss.** Every Monday a new named boss course ("The Long Night", "Glass Canyon"…) opens for the whole week: tighter gaps, always a twist, about one bot in ten finishes. Its own weekly board, medals against par, a countdown, and 60 coins the first time you beat it.
-- **Coins and powers.** Everyone starts with enough coins for one power, and playing earns more: your first run of the day, finishing, medals, stars, Endless distance and clearing community levels. Super Jump, Air Dash, Shield and Long Rope each have three levels. You can own them all but carry only one per run. Powers work in Endless and community levels to help you swing further and faster. The daily race stays the same for everyone. Powers live inside the deterministic simulation, so the server replays power runs too and checks that you own the power.
+- **Coins and powers.** Everyone starts with enough coins for one power, and playing earns more: your first run of the day, finishing, medals, stars, Endless distance and clearing community levels. Super Jump, Air Dash, Shield and Long Rope each have three levels. You can own them all but carry only one per run. Powers work in Endless and community levels to help you swing further and faster. The daily race and the boss stay power-free. On every board where powers are allowed there are two lists: **Fair** (runs without powers, the default) and **With powers**, so coins help you progress but the best swinger always tops the board. Powers live inside the deterministic simulation, so the server replays power runs too and checks that you own the power.
 - **A swinger that is yours.** Six body shapes (round, tall, small, robot, caped, blob), ten faces, skin tones, eight patterns, headwear, ropes and trails, or draw your own 16×16 pixel character.
-- **Earn new skies.** Aurora, Rainy Neon, Dawn, Snowfall and Retro Grid recolour the whole city. You earn them with streaks, finishes, a gold medal, finding every star, or 1 km in Endless.
-- **Make your own swinger.** Body, colours, pattern, face, headwear, rope and trail, plus a **16×16 pixel editor** to draw your own character. Your look follows you onto every board and ghost. Any player can hide or report other players' drawings.
+- **Earn new skies.** Aurora, Rainy Neon, Dawn, Snowfall, Retro Grid and Ember Week recolour the whole city. You earn them with streaks, finishes, a gold medal, finding every star, or 1 km in Endless.
+- **Your look everywhere.** Your swinger follows you onto every board and ghost. Any player can hide or report other players' drawings.
 
 ## How we built it
 
@@ -85,6 +89,7 @@ The strongest daily-game hook is *shared context*. The same course for everyone 
 **Delightful UX**
 - One button, playable within a second. First-time players get a 30-second practice run where the game pauses at the right moment and says HOLD! or LET GO! until they do it.
 - Instant restarts and a camera that always shows the next hook.
+- PERFECT / GOOD / EARLY / LATE feedback on every release, and a tap after a cleared level goes straight to the next.
 - Hint arrows for off-screen hooks, plus "Hold!", "Let go!" and "Tap to hop!" tips on your first runs.
 
 **Polish**
@@ -98,7 +103,9 @@ The strongest daily-game hook is *shared context*. The same course for everyone 
 - An automatic daily post with an app recap comment, and community levels published as their own posts.
 - Wordle-style share cards in the comments, a rival ghost, and a live player count.
 - A "Hardest level" board, players' own pixel art, and a feed card with today's leaders and your streak.
+- Ghost challenges from the comments, and any leaderboard run can be watched.
+- Fair boards: skill, not purchases, decides who's on top.
 
 **Daily content**
 - A new generated course and twist every day, and a new endless city every day.
-- New community levels every day, plus streaks, daily medals and a daily recap.
+- New community levels every day, a weekly boss, plus streaks (with coin rewards), daily medals and a daily recap.
