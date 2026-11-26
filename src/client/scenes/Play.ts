@@ -222,6 +222,13 @@ export class Play extends Phaser.Scene {
   private modeLv: ModeLevel | null = null;
   /** stars from your last finished mode run (shown on the finish screen) */
   private runStars = 0;
+  /** stars result after a mode clear: big stars, the goals, Redo / Next */
+  private resTitle!: Phaser.GameObjects.Text;
+  private resGoals!: Phaser.GameObjects.Text;
+  private redoBtn!: Phaser.GameObjects.Text;
+  private nextBtn!: Phaser.GameObjects.Text;
+  private starsShown = 0;
+  private prevBestStars = 0;
   private others: OtherGhost[] = [];
   private runId = 0;
   private lastRun: { id: number; res: { rank: number | null; players: number; ranked?: boolean; openRank?: number | null } | null; pending: boolean } | null = null;
@@ -417,6 +424,23 @@ export class Play extends Phaser.Scene {
     this.bestTag = text(11, THEME.gold, '800').setOrigin(0.5, 1);
     this.flowText = text(20, '#7cf7d4', '800').setOrigin(0.5, 0);
     this.releaseText = text(17, '#7cf7d4', '800').setOrigin(0.5, 0);
+    this.resTitle = text(22, THEME.hud, '800').setOrigin(0.5).setVisible(false);
+    this.resGoals = text(15, THEME.hud, '700').setOrigin(0.5, 0).setAlign('left').setLineSpacing(8).setVisible(false);
+    const bigBtn = (label: string, bg: string, fg: string): Phaser.GameObjects.Text =>
+      text(19, fg, '800').setOrigin(0.5).setText(label).setPadding(26, 16, 26, 16).setBackgroundColor(bg).setShadow(0, 0, '#000', 0).setInteractive({ useHandCursor: true }).setVisible(false);
+    this.redoBtn = bigBtn('↻  Redo', '#2a2f6a', THEME.hud);
+    this.nextBtn = bigBtn('Next  ▶', '#ffd84a', '#0b0e1c');
+    this.redoBtn.on('pointerup', () => {
+      if (!this.redoBtn.visible) return;
+      sfx.click();
+      this.resetRun();
+      this.mode = 'ready';
+    });
+    this.nextBtn.on('pointerup', () => {
+      const tg = this.target;
+      if (!this.nextBtn.visible || tg.kind !== 'mode') return;
+      this.nextModeLevel(tg.mode, tg.index);
+    });
     this.chalBtn = text(13, THEME.hud, '800').setPadding(12, 12, 12, 12).setBackgroundColor('#b98cff33').setInteractive({ useHandCursor: true }).setVisible(false);
     this.chalBtn.on('pointerup', () => {
       if (this.mode === 'run') return;
@@ -489,6 +513,10 @@ export class Play extends Phaser.Scene {
       this.shareBtn,
       this.flowText,
       this.releaseText,
+      this.resTitle,
+      this.resGoals,
+      this.redoBtn,
+      this.nextBtn,
       this.watchText,
       this.chalBtn,
       this.serverText,
@@ -804,10 +832,7 @@ export class Play extends Phaser.Scene {
       return;
     }
     const tg = this.target;
-    if (this.mode === 'won' && tg.kind === 'mode' && this.time.now - this.endedAt >= RESTART_LOCK_MS) {
-      this.nextModeLevel(tg.mode, tg.index);
-      return;
-    }
+    if (this.mode === 'won' && tg.kind === 'mode' && !this.watch) return; // the stars panel has Redo / Next
     if ((this.mode === 'dead' || this.mode === 'won') && this.time.now - this.endedAt >= RESTART_LOCK_MS) {
       this.resetRun();
       this.mode = 'run';
@@ -948,6 +973,8 @@ export class Play extends Phaser.Scene {
       const score = p.tick - p.stars * STAR_BONUS_TICKS;
       const tgt = this.target;
       if (tgt.kind === 'mode' && this.modeLv) {
+        this.prevBestStars = levelStars(tgt.mode, tgt.index);
+        this.starsShown = 0;
         this.runStars = starsFor(this.modeLv, { finished: true, ticks: p.tick, paints: p.paints, cats: p.cats });
         recordLevelStars(tgt.mode, tgt.index, this.runStars);
       } else if (tgt.kind === 'daily') {
@@ -2227,7 +2254,8 @@ export class Play extends Phaser.Scene {
     const fl = this.mode === 'run' && this.flow >= 3;
     const bump = 1 + 0.25 * clamp(1 - (this.time.now - this.flowAt) / 180, 0, 1);
     this.flowText.setVisible(fl).setText(`FLOW ×${this.flow}`).setScale(bump).setPosition(w / 2, 96);
-    this.drawDock(this.mode !== 'run');
+    const starsPanel = this.mode === 'won' && tg.kind === 'mode' && !this.watch && !!this.modeLv;
+    this.drawDock(this.mode !== 'run' && !starsPanel);
     const pad2 = Math.max(14, Math.min(24, w * 0.04));
     this.muteBtn
       .setText(isMuted() ? '🔇' : '🔊')
@@ -2335,6 +2363,7 @@ export class Play extends Phaser.Scene {
       this.msg2.setVisible(false);
       if (this.totalAttempts < HINT_ATTEMPTS && this.target.kind !== 'tutorial') this.drawHints(pos);
     }
+    this.drawStarsPanel(w, h, starsPanel);
     this.drawWatch(w, h);
     this.drawRelease(w);
     this.drawCoach(pos);
@@ -2349,6 +2378,77 @@ export class Play extends Phaser.Scene {
         .setWordWrapWidth(w - 64)
         .setPosition(w / 2, this.msg2.y + this.msg2.height + 26);
     }
+  }
+
+  /** After a mode clear: the stars you got, which goals you hit, and Redo / Next. */
+  private drawStarsPanel(w: number, h: number, on: boolean): void {
+    for (const t of [this.resTitle, this.resGoals, this.redoBtn, this.nextBtn]) t.setVisible(on);
+    const tg = this.target;
+    const lv = this.modeLv;
+    if (!on || tg.kind !== 'mode' || !lv) return;
+    this.msg.setVisible(false);
+    this.msg2.setVisible(false);
+    this.shareBtn.setVisible(false);
+    const g = this.hud;
+    const p = this.p;
+    const info = MODE_INFO[tg.mode];
+    const pw = Math.min(w - 32, 360);
+    const ph = 400;
+    const x0 = (w - pw) / 2;
+    const y0 = Math.max(110, (h - ph) / 2 - 20);
+    g.fillStyle(0x070a1f, 0.86).fillRoundedRect(x0, y0, pw, ph, 22);
+    g.lineStyle(2, info.color, 0.7).strokeRoundedRect(x0, y0, pw, ph, 22);
+    this.resTitle.setText(`${info.name} · Level ${tg.index + 1}`).setPosition(w / 2, y0 + 34);
+
+    // three big stars, popping in one by one
+    const age = this.time.now - this.endedAt;
+    const shown = Math.min(this.runStars, Math.floor(Math.max(0, age - 250) / 320) + (age > 250 ? 1 : 0));
+    if (shown > this.starsShown) {
+      this.starsShown = shown;
+      sfx.star();
+      buzz(12);
+    }
+    const cy = y0 + 112;
+    for (let i = 0; i < 3; i++) {
+      const cx = w / 2 + (i - 1) * 84;
+      const lift = i === 1 ? -12 : 0;
+      const got = i < shown;
+      const since = age - 250 - i * 320;
+      const pop = got && !REDUCED_MOTION ? 1 + 0.35 * clamp(1 - since / 200, 0, 1) : 1;
+      g.fillStyle(0x262c5e, 1);
+      drawStarShape(g, cx, cy + lift, 34, 0);
+      if (got) {
+        g.fillStyle(0xffd84a, 0.25);
+        drawStarShape(g, cx, cy + lift, 44 * pop, 0);
+        g.fillStyle(0xffd84a, 1);
+        drawStarShape(g, cx, cy + lift, 34 * pop, 0);
+      }
+    }
+
+    // the three goals and whether you hit them
+    const fmtGoal = (v: number): string => (info.goal === 'cats' ? `save ${v} 🐱` : info.goal === 'paint' ? `paint ${v} dots` : `under ${fmt(v)}s`);
+    const got = info.goal === 'cats' ? p.cats : info.goal === 'paint' ? p.paints : p.tick;
+    const meets = (t: number): boolean => (info.goal === 'time' ? got <= t : got >= t);
+    const line = (ok: boolean, stars: string, text: string): string => `${ok ? '✓' : '✗'}  ${stars}  ${text}`;
+    this.resGoals
+      .setText(
+        [
+          line(true, '★', 'finish'),
+          line(meets(lv.two), '★★', fmtGoal(lv.two)),
+          line(meets(lv.three), '★★★', fmtGoal(lv.three)),
+          '',
+          `Your run: ${fmt(p.tick)}s${info.goal === 'cats' ? ` · ${p.cats}/${lv.total} 🐱` : ''}${this.runStars > this.prevBestStars && this.prevBestStars > 0 ? '  ·  new best!' : ''}`,
+        ].join('\n'),
+      )
+      .setPosition(w / 2, y0 + 168);
+
+    const last = tg.index >= LEVELS_PER_MODE - 1;
+    this.nextBtn.setText(last ? 'Done  ✓' : 'Next  ▶');
+    const by = y0 + ph - 46;
+    const gap = 12;
+    const total = this.redoBtn.width + this.nextBtn.width + gap;
+    this.redoBtn.setPosition(w / 2 - total / 2 + this.redoBtn.width / 2, by);
+    this.nextBtn.setPosition(w / 2 + total / 2 - this.nextBtn.width / 2, by);
   }
 
   /** Watching a board run: who it is, and what to do when it ends. */
