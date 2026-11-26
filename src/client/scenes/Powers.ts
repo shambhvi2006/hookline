@@ -2,7 +2,7 @@ import * as Phaser from 'phaser';
 import { lp, uiCamera, vh, vw } from '../game/view';
 import { MAX_POWER_LEVEL, POWER_IDS } from '../../shared/sim';
 import type { PowerId } from '../../shared/sim';
-import { EARN, POWER_INFO, priceFor } from '../../shared/wallet';
+import { EARN, POWER_INFO, STREAK_REWARDS, priceFor } from '../../shared/wallet';
 import { buy, equip, getWallet, loadWallet, onWallet } from '../game/wallet';
 import { FONT, THEME } from '../game/theme';
 import { sfx } from '../game/sfx';
@@ -175,7 +175,7 @@ export class Powers extends Phaser.Scene {
     const top = this.sub.y + this.sub.height + 12;
     this.earn
       .setText(
-        `Earn 🪙: first run of the day +${EARN.firstRun} · finish the daily +${EARN.finish} · 🥈 +${EARN.medal.silver} · 🥇 +${EARN.medal.gold} · each ★ +${EARN.star} · Endless +1 per ${EARN.metresPerCoin} m · clear a community level +${EARN.levelClear}`,
+        `Earn 🪙: first run of the day +${EARN.firstRun} · finish the daily +${EARN.finish} · 🥈 +${EARN.medal.silver} · 🥇 +${EARN.medal.gold} · each ★ +${EARN.star} · Endless +1 per ${EARN.metresPerCoin} m · clear a community level +${EARN.levelClear} · beat the ⚔ boss +${EARN.bossFinish} · new mode star +${EARN.modeStar} · 🔥 streaks: 3 days +${STREAK_REWARDS[3]}, 7 days +${STREAK_REWARDS[7]}`,
       )
       .setWordWrapWidth(cw);
     const bottom = h - 70 - this.earn.height - 10;
