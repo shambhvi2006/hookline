@@ -66,3 +66,27 @@ Speak the voiceover over the clips afterwards (or add it as captions). Keep musi
 | 19 | Swinger creator: bodies, faces, ropes, presets | "Make your swinger your own. Bodies, faces, colours, ropes and trails, or draw your own pixel character." |
 | 20 | Level builder | "And build your own levels. Clear it yourself, and it's published as its own Reddit post, for the whole community to play." |
 | 21 | End card | "A new course every day. See you on the rooftops." |
+
+## Final trailer (Nov 26, use this one)
+
+`video/hookline-trailer.webm` (not in git): 1:39, portrait 750×1624, game sound + a 124 bpm beat + voiceover (macOS "Samantha", fast) + subtitles. The three ghosts each take a different route (searched with the sim so they all finish).
+
+| # | On screen | Voiceover |
+|---|---|---|
+| 1 | Title slam: HOOKLINE | "One button. One rope. One whole city. This is Hookline!" |
+| 2 | Daily run starts, three ghosts on their own lines | "Hold to grab. Let go to fly!" |
+| 3 | FLOW climbing through the daily | "Every day there's a brand-new course, and everyone on Reddit gets the same one." |
+| 4 | ropequeen (#1), skyrunner and kite_fan_22 ghosts racing | "So you're racing real players' ghosts, and everyone swings it their own way." |
+| 5 | Finish: beat the 👻 challenger, gold | "Beat them, grab gold, and throw down a challenge in the comments!" |
+| 6 | Crash and instant restart | "Crash? You're back in a heartbeat." |
+| 7 | Watching the #1 player's run | "Want to know how the number one player did it? Just tap, and watch their run." |
+| 8 | Colour Rush level 1 | "Then come the modes. Match your colour to blast through the gates..." |
+| 9 | Flood level 2, saving cats | "or outrun the rising flood, and save every cat!" |
+| 10 | Stars panel: ★★★, Redo / Next | "Three stars, and you're straight on to the next level." |
+| 11 | Level builder: two screens built in seconds | "Now build your own level. Hooks, roofs, spikes, hazards. In seconds." |
+| 12 | Community levels, Hardest tab (Spike Cathedral, 3% clear) | "Publish it as its own Reddit post, and the community battles over the hardest level. Only three percent can clear this one!" |
+| 13 | Creator: body, face, suit, rope flips | "Make your swinger yours. Bodies, faces, colours..." |
+| 14 | Draw tab: a pixel fox painted in | "or draw your own, pixel by pixel..." |
+| 15 | The fox swinging through the daily | "and take it straight into the city!" |
+| 16 | Daily rewards: collect day 1 | "Come back every day for rewards." |
+| 17 | End card | "Hookline. A new course every day. Come swing with us!" |
