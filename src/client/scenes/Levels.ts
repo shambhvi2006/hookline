@@ -226,7 +226,8 @@ export class Levels extends Phaser.Scene {
       name?.setPosition(24, y + ROW_H / 2 - 9);
       by?.setPosition(24, y + ROW_H / 2 + 12);
       rate?.setPosition(w - 26, y + ROW_H / 2);
-      name?.setCrop(0, 0, Math.max(40, w - 140), 40);
+      // crop is in texture pixels (text renders at devicePixelRatio)
+      name?.setCrop(0, 0, Math.max(40, w - 140) * name.style.resolution, 40 * name.style.resolution);
     });
     if (this.opening) {
       const a = 0.5 + 0.5 * Math.sin(time / 150);
