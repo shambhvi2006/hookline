@@ -67,26 +67,21 @@ Speak the voiceover over the clips afterwards (or add it as captions). Keep musi
 | 20 | Level builder | "And build your own levels. Clear it yourself, and it's published as its own Reddit post, for the whole community to play." |
 | 21 | End card | "A new course every day. See you on the rooftops." |
 
-## Final trailer (Nov 26, use this one)
+## Final trailer (Nov 27, use this one)
 
-`video/hookline-trailer.webm` (not in git): 1:39, portrait 750×1624, game sound + a 124 bpm beat + voiceover (macOS "Samantha", fast) + subtitles. The three ghosts each take a different route (searched with the sim so they all finish).
+`video/hookline-trailer.webm` (not in git): 1:30, portrait 750×1624, game sound + a 132 bpm beat + voiceover (macOS "Samantha", fast) + subtitles. Every screen is reached by a real tap on the game's own buttons, shown with a finger, so viewers see how to get around. Each mode is shown once (no repeated runs). Player names, boards and the community levels list are sample data (recorded outside Reddit). The Nov 26 cut is kept as `hookline-trailer-old.webm`.
 
-| # | On screen | Voiceover |
+| Time | On screen (how you get there) | Voiceover |
 |---|---|---|
-| 1 | Title slam: HOOKLINE | "One button. One rope. One whole city. This is Hookline!" |
-| 2 | Daily run starts, three ghosts on their own lines | "Hold to grab. Let go to fly!" |
-| 3 | FLOW climbing through the daily | "Every day there's a brand-new course, and everyone on Reddit gets the same one." |
-| 4 | ropequeen (#1), skyrunner and kite_fan_22 ghosts racing | "So you're racing real players' ghosts, and everyone swings it their own way." |
-| 5 | Finish: beat the 👻 challenger, gold | "Beat them, grab gold, and throw down a challenge in the comments!" |
-| 6 | Crash and instant restart | "Crash? You're back in a heartbeat." |
-| 7 | Watching the #1 player's run | "Want to know how the number one player did it? Just tap, and watch their run." |
-| 8 | Colour Rush level 1 | "Then come the modes. Match your colour to blast through the gates..." |
-| 9 | Flood level 2, saving cats | "or outrun the rising flood, and save every cat!" |
-| 10 | Stars panel: ★★★, Redo / Next | "Three stars, and you're straight on to the next level." |
-| 11 | Level builder: two screens built in seconds | "Now build your own level. Hooks, roofs, spikes, hazards. In seconds." |
-| 12 | Community levels, Hardest tab (Spike Cathedral, 3% clear) | "Publish it as its own Reddit post, and the community battles over the hardest level. Only three percent can clear this one!" |
-| 13 | Creator: body, face, suit, rope flips | "Make your swinger yours. Bodies, faces, colours..." |
-| 14 | Draw tab: a pixel fox painted in | "or draw your own, pixel by pixel..." |
-| 15 | The fox swinging through the daily | "and take it straight into the city!" |
-| 16 | Daily rewards: collect day 1 | "Come back every day for rewards." |
-| 17 | End card | "Hookline. A new course every day. Come swing with us!" |
+| 0:00 | Title slam: HOOKLINE | "One button. One rope. This is Hookline!" |
+| 0:03 | Tap to start the daily; three ghosts on their own routes | "Hold to grab. Let go to fly!" · "A new course every day, the same for all of Reddit." · "Race real players' ghosts. Everyone swings it their own way!" |
+| 0:20 | Finish: gold, "You beat u/skyrunner" | "Gold! Challenger beaten!" |
+| 0:23 | Tap ♛ RANKS → tap #1 → their run plays back → tap to stop | "Tap Ranks, then tap number one, and watch exactly how they did it." |
+| 0:29 | Tap MODES → Colour Rush → level 1, play it → ★★★ panel → tap Next | "Seven mode packs. Match your colour to smash the gates!" · "Three stars. Next level!" |
+| 0:45 | Tap MODES → ◀ Back → Flood → level 2, save both cats → ★★★ | "Outrun the flood, and save the cats!" |
+| 0:56 | Tap Next → LEVELS → Hardest tab (Spike Cathedral, 3% clear) | "Levels: play what the community builds. The hardest one? Only three percent clear it." |
+| 1:02 | Tap + Build a level → hooks, roofs, spikes, ball, star, boost, moving hook, drone, birds | "Or build your own in seconds, and post it to Reddit." |
+| 1:10 | ◀ → ◀ Daily → ✦ SWINGER → Body, Face, Suit picks → Draw tab, a pixel fox → Done | "Make your swinger yours..." · "or draw one, pixel by pixel!" |
+| 1:17 | Tap ENDLESS → the fox swings through the endless city | "Then take it into Endless, a city that never ends." |
+| 1:24 | Tap 🎁 REWARDS → Collect 20 🪙 | "Come back every day for rewards." |
+| 1:27 | End card | "Hookline. New course every day. Come swing!" |
