@@ -85,3 +85,7 @@ Speak the voiceover over the clips afterwards (or add it as captions). Keep musi
 | 1:17 | Tap ENDLESS → the fox swings through the endless city | "Then take it into Endless, a city that never ends." |
 | 1:24 | Tap 🎁 REWARDS → Collect 20 🪙 | "Come back every day for rewards." |
 | 1:27 | End card | "Hookline. New course every day. Come swing!" |
+
+## Final trailer with Shambhvi's voice (Nov 29, upload this one)
+
+`video/hookline-trailer-voice.mp4` (not in git): 1:44, 750×1624, H.264/AAC. Same shots and subtitles as the Nov 27 trailer, re-recorded on the Nov 28 course with Shambhvi's own voiceover (from "Standard recording 61", cleaned and levelled) replacing the synthetic voice; the shots stretch to fit each line.
