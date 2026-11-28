@@ -8,7 +8,7 @@
 - Play: TODO (demo post on the test subreddit)
 - Video (2–3 min): TODO (script: VIDEO.md)
 - App listing: TODO (developers.reddit.com)
-- Code: TODO
+- Code: https://github.com/shambhvi2006/hookline
 
 ---
 
