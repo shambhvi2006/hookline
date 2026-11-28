@@ -31,30 +31,30 @@ The game runs on a fixed timestep
 
 $$\Delta t = \frac{1}{120}\ \text{s}$$
 
-with a seeded RNG (mulberry32). A run is just an input log of changes, $\{(t_i,\ \text{hold}_i,\ \text{choice}_i)\}$. The client sends only that log. The server replays it on its own copy of the course and stores only the result it computed itself, so a time can't be faked.
+with a seeded RNG (mulberry32). A run is just an input log of changes, a list of (tick, hold, choice) entries. The client sends only that log. The server replays it on its own copy of the course and stores only the result it computed itself, so a time can't be faked.
 
 Float trigonometry (`Math.sin`, `atan2`, `hypot`) can differ between V8 and iOS JavaScriptCore, which would break replays. So the simulation uses its own exact sine and distance functions, and a unit test fails the build if anyone uses the built-ins.
 
-While swinging, the rope keeps the swinger on a circle around the hook $\mathbf{h}$:
+While swinging, the rope keeps the swinger on a circle around the hook **h** (rope length *L*):
 
 $$\lVert \mathbf{p} - \mathbf{h} \rVert \le L$$
 
-The release rating comes from the rope angle $\theta$ past vertical at the moment you let go. **PERFECT** is $0.62 \le \theta \le 0.92$ rad. The generator's own par runs release at about $0.76$ rad.
+The release rating comes from the rope angle θ past vertical at the moment you let go. **PERFECT** is 0.62 ≤ θ ≤ 0.92 rad. The generator's own par runs release at about 0.76 rad.
 
 ### Courses that are beatable by construction
 
 1. Lay out the hooks.
 2. A **solver bot** (depth-first search over hook choice, grab timing and release angle) finds a path through them: the **par line**.
-3. Place buildings, spikes and hazards a set clearance $c$ away from the par line. Moving hazards are phase-timed so the par run slips past them.
+3. Place buildings, spikes and hazards a set clearance *c* away from the par line. Moving hazards are phase-timed so the par run slips past them.
 4. Replay the par run on the finished course to prove it still works.
 
-Difficulty is how far you can stray from the par line. We tuned $c$ with noisy bots of random skill until about $18\%$ of them finish an average day.
+Difficulty is how far you can stray from the par line. We tuned *c* with noisy bots of random skill until about 18% of them finish an average day.
 
 The daily score is the time in ticks with a bonus for stars (each star is worth half a second):
 
 $$\text{score} = \text{ticks} - 60 \cdot \text{stars}$$
 
-Medals sit just above par: gold for $\le \text{par} + 1\ \text{s}$, silver for $\le \text{par} + 4\ \text{s}$, bronze for any finish.
+Medals sit just above par: gold for ≤ par + 1 s, silver for ≤ par + 4 s, bronze for any finish.
 
 ### Endless, streamed
 
