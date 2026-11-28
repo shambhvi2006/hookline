@@ -1,6 +1,6 @@
 # Hookline
 
-![Hookline](media/1-hookline.png)
+![Hookline](https://raw.githubusercontent.com/shambhvi2006/hookline/main/media/1-hookline.png)
 
 **Hold to grab. Let go to fly.** A one-button swinging game that runs inside Reddit posts. A new course across the city every day, the same for everyone. Built for Reddit's Game of the Day Hackathon 2026 on Devvit Web.
 
