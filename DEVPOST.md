@@ -5,9 +5,9 @@
 **Tagline:** Hold to grab. Let go to fly. A new swinging course across the city every day, the same for everyone on Reddit.
 
 **Links**
-- Play: TODO (demo post on the test subreddit)
+- Play: https://www.reddit.com/r/Hookline/comments/1y7qeck/hookline_gusty_saturday_nov_28_rush_hour/ (r/Hookline, public)
 - Video (2–3 min): TODO (script: VIDEO.md)
-- App listing: TODO (developers.reddit.com)
+- App listing: https://developers.reddit.com/apps/hookingline
 - Code: https://github.com/shambhvi2006/hookline
 
 ---
