@@ -1,5 +1,7 @@
 # Hookline
 
+![Hookline](media/1-hookline.png)
+
 **Hold to grab. Let go to fly.** A one-button swinging game that runs inside Reddit posts. A new course across the city every day, the same for everyone. Built for Reddit's Game of the Day Hackathon 2026 on Devvit Web.
 
 - **Daily course:** six levels generated from the date, with a daily twist (wind, low gravity, blackout, rush hour, star shower). Race ghosts of your best run and today's top players; the graveyard shows where everyone died.

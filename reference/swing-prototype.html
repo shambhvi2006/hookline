@@ -108,7 +108,7 @@ function C(x,y,r,f){X.fillStyle=f;X.beginPath();X.arc(x,y,r,0,7);X.fill()}
 const SECT=['Warm-up','Easy street','First spikes','The gap','Spike garden','Moving parts','The gauntlet','Nightmare alley','Last stretch','The finish'];
 const sectAt=x=>SECT[Math.min(9,Math.floor(x/END*10))];
 const pct=x=>Math.min(100,Math.round(x/END*100));
-const NAMES=['u/swingqueen','u/hookline','u/ropeburn_','u/gravityisoptional','u/kulhad_king','u/sleepy_otter','u/notaspider','u/monkeybars99','u/mira_m','u/cliffhanger','u/lowkeyfalling','u/yeet_physics'];
+const NAMES=['u/swingqueen','u/hookline','u/ropeburn_','u/gravityisoptional','u/kulhad_king','u/sleepy_otter','u/monkeybars99','u/mira_m','u/cliffhanger','u/lowkeyfalling','u/yeet_physics'];
 let dayIdx=0,course,ghostTop,heat,board,G0,P,state,best,att,deaths,camX,trail,rec,bestPath,flash,shake,hold,lastMsg,acc;
 function dayStr(){const d=new Date(2026,10,22+dayIdx);return d.toISOString().slice(0,10)}
 function noisyHeat(c){const R=rng(c.seed^99),marks=[];for(let k=0;k<160;k++){const p=newPlayer(),thr=.45+R()*.6,lag=R()*.5;let wait=0;for(let i=0;i<120*40;i++){let h;if(!p.att){const t=target(c,p);h=!!(t&&t.x>p.x+30&&(p.vy>60*(1+lag)||p.y>t.y+150))}else{const a=Math.atan2(p.x-p.att.x,p.y-p.att.y);h=!(a>thr&&p.vy<0)}step(c,p,h);if(p.dead){marks.push(p.x);break}if(p.won)break}for(const hk of c.hooks)hookPos(hk,0)}return marks}
