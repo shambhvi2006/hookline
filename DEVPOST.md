@@ -1,12 +1,12 @@
 # Hookline: Devpost submission draft
 
-> Fill in the `TODO` links before submitting. Everything else is ready to paste.
+> Submitted on Devpost (Nov 29): https://devpost.com/software/hookline-lqfyzh
 
 **Tagline:** Hold to grab. Let go to fly. A new swinging course across the city every day, the same for everyone on Reddit.
 
 **Links**
 - Play: https://www.reddit.com/r/Hookline/comments/1y7qeck/hookline_gusty_saturday_nov_28_rush_hour/ (r/Hookline, public)
-- Video (2–3 min): TODO (script: VIDEO.md)
+- Video: https://www.youtube.com/shorts/d-75zXsJkXI (script: VIDEO.md)
 - App listing: https://developers.reddit.com/apps/hookingline
 - Code: https://github.com/shambhvi2006/hookline
 
