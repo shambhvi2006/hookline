@@ -25,6 +25,7 @@ const fakeReddit = () => {
     },
     comment: async (id, text) => {
       calls.comments.push([id, text]);
+      return `t1_recap${calls.comments.length}`;
     },
     pin: async (id, prev) => {
       calls.pins.push([id, prev]);
@@ -68,6 +69,8 @@ void test("the daily job posts today's course with a recap of yesterday, once", 
   assert.match(recap, /∞ Endless: u\/bo swung \*\*\d+ m\*\*/);
   assert.match(recap, /Deadliest level: Level 1 · Warm-up \(2 falls\)/);
   assert.match(recap, /3 players swung, 1 run reached the finish/);
+  // the recap is the stickied comment that shared score cards reply to
+  assert.equal(await kv.get(`sharethread:${first.postId}`), 't1_recap1');
   assert.deepEqual(calls.pins, [[first.postId, null]]);
 
   const again = await runDailyPost(kv, new Date('2026-11-25T09:00:00Z'), ops);

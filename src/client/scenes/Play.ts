@@ -44,10 +44,11 @@ import {
 import type { Choice, Course, DailyCourse, InputLog, ModeId, ModeLevel, Pickup, PlayerState, Power, Prompt } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
-import { demoSeen, markDemoSeen, emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadProgress, recordAchievement, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
+import { read, write, demoSeen, markDemoSeen, emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadProgress, recordAchievement, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
 import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postModeRun, postRun, shareResult } from '../game/api';
+import { askShareNote } from '../game/shareDialog';
 import { levelStars, loadStars, recordDailyStars, recordLevelStars } from '../game/stars';
 import { applyCoins, equippedPower, loadWallet } from '../game/wallet';
 import { POWER_INFO } from '../../shared/wallet';
@@ -61,7 +62,7 @@ import { buzz, isMuted, setMuted, setWind, sfx, unlock } from '../game/sfx';
 import { MEDAL_EMOJI, medalFor, medalTarget } from '../../shared/medals';
 import { SKIES, isSkyUnlocked, loadSkyId, skyById } from '../game/skies';
 import type { CityColors, Sky } from '../game/skies';
-import { RES, uiCamera, vh, vw } from '../game/view';
+import { RES, lowerRes, uiCamera, vh, vw } from '../game/view';
 import { GATE_COLORS, TWIST_INFO, drawCat, drawColorShape, drawDrop, drawFlood, drawGate, drawMover, drawPaint, drawPickup, drawStarShape, drawWind } from '../game/extrasDraw';
 
 type Mode = 'ready' | 'run' | 'dead' | 'won';
@@ -141,6 +142,7 @@ const getEndless = (day: string): Endless => {
 };
 const ENDLESS_NIGHT_ZONES = 7; // fully night by this zone
 const KEEP_CHUNKS = 3; // endless: chunks near the start stay baked (instant restarts)
+const IDLE_ZONES = 12; // endless: between runs, build the city this many zones out (about 2.4 km)
 
 /**
  * Turns a Graphics into a texture. With WebGL it draws straight into a GPU texture
@@ -272,6 +274,14 @@ export class Play extends Phaser.Scene {
   private bestTag!: Phaser.GameObjects.Text;
   private muteBtn!: Phaser.GameObjects.Text;
   private helpBtn!: Phaser.GameObjects.Text;
+  /** 👻 button: show or hide other players' ghosts (saved; your own best, par and a challenger you picked stay) */
+  private ghostBtn!: Phaser.GameObjects.Text;
+  private ghostsOff = read('hookline:ghostsOff') === true;
+  /** frame-rate watch during runs: sustained slow frames lower the render scale after the run */
+  private fpsAcc = 0;
+  private fpsN = 0;
+  private slowWindows = 0;
+  private wantLowerRes = false;
   private shareBtn!: Phaser.GameObjects.Text;
   private theme: Sky = SKIES[0]!;
   private city: CityColors = SKIES[0]!.city;
@@ -469,6 +479,20 @@ export class Play extends Phaser.Scene {
       setMuted(!isMuted());
       sfx.click();
     });
+    this.ghostBtn = text(18, THEME.hud, '800')
+      .setOrigin(1, 0)
+      .setPadding(10, 10, 10, 10)
+      .setBackgroundColor('#2a2f6a')
+      .setShadow(0, 0, '#000', 0)
+      .setInteractive({ useHandCursor: true });
+    this.ghostBtn.on('pointerup', () => {
+      if (this.mode === 'run') return;
+      sfx.click();
+      this.ghostsOff = !this.ghostsOff;
+      write('hookline:ghostsOff', this.ghostsOff);
+      this.popText.setText(this.ghostsOff ? "Other players' ghosts hidden" : "Other players' ghosts shown").setColor(THEME.hud);
+      this.popAt = this.time.now + 600;
+    });
     this.helpBtn = text(18, THEME.hud, '800')
       .setOrigin(1, 0)
       .setText('?')
@@ -510,6 +534,7 @@ export class Play extends Phaser.Scene {
       this.bestTag,
       this.muteBtn,
       this.helpBtn,
+      this.ghostBtn,
       this.shareBtn,
       this.flowText,
       this.releaseText,
@@ -672,12 +697,19 @@ export class Play extends Phaser.Scene {
   }
 
   private async share(): Promise<void> {
-    if (this.shareState === 'sending' || this.shareState === 'done') return;
+    if (this.shareState === 'sending' || this.shareState === 'asking' || this.shareState.startsWith('done')) return;
+    this.shareState = 'asking';
+    const note = await askShareNote();
+    if (!this.live) return;
+    if (note === null) {
+      this.shareState = 'idle';
+      return;
+    }
     this.shareState = 'sending';
     const kind = this.target.kind === 'endless' ? 'endless' : 'daily';
-    const r = await shareResult(kind === 'daily' ? { kind, levels: this.levelEmoji() } : { kind });
+    const r = await shareResult(kind === 'daily' ? { kind, levels: this.levelEmoji(), note } : { kind, note });
     if (!this.live) return;
-    this.shareState = 'ok' in r ? 'done' : r.error;
+    this.shareState = 'ok' in r ? (r.where === 'top' ? 'done-top' : 'done') : r.error;
   }
 
   private saveRecord(): void {
@@ -1061,6 +1093,7 @@ export class Play extends Phaser.Scene {
       }
     }
     const dt = Math.min(deltaMs / 1000, 0.1);
+    this.watchFrameRate(deltaMs);
     if (this.mode === 'run' && this.target.kind === 'tutorial') {
       // practice run: at each moment to act, time stops until you do it
       this.prompt = coachPrompt(this.course, this.p, this.holding);
@@ -1231,6 +1264,38 @@ export class Play extends Phaser.Scene {
     const y =
       visH >= band ? (BAND_TOP + BAND_BOTTOM) / 2 : clamp(pos.y + 40, BAND_TOP + visH / 2, BAND_BOTTOM - visH / 2);
     return { x, y };
+  }
+
+  /**
+   * Phones that can't keep 45 fps during a run (two 150-frame stretches in a row) get a lower
+   * render scale, applied once the run is over so a swing is never interrupted.
+   */
+  private watchFrameRate(deltaMs: number): void {
+    if (this.mode !== 'run' || this.watch || RES <= 1) {
+      if (this.wantLowerRes && this.mode !== 'run') this.applyLowerRes();
+      this.fpsAcc = this.fpsN = 0;
+      return;
+    }
+    if (deltaMs > 250) return; // a stall (tab switch, GC), not the frame rate
+    this.fpsAcc += deltaMs;
+    if (++this.fpsN < 150) return;
+    const slow = this.fpsAcc / this.fpsN > 22;
+    this.fpsAcc = this.fpsN = 0;
+    this.slowWindows = slow ? this.slowWindows + 1 : 0;
+    if (this.slowWindows >= 2) this.wantLowerRes = true;
+  }
+
+  private applyLowerRes(): void {
+    this.wantLowerRes = false;
+    this.slowWindows = 0;
+    const w = vw(this);
+    const h = vh(this);
+    if (!lowerRes()) return;
+    this.scale.resize(Math.round(w * RES), Math.round(h * RES));
+    this.scale.setZoom(1 / RES);
+    this.skyCam.setZoom(RES);
+    this.hudCam.setZoom(RES);
+    this.worldCam.setZoom(this.zoom * RES);
   }
 
   private snapCamera(): void {
@@ -1554,6 +1619,14 @@ export class Play extends Phaser.Scene {
     if (!e.broken && e.readyX < this.p.x + 3 * ZONE_W) {
       e.next();
       busy = true;
+    } else if (!e.broken && this.mode !== 'run' && e.readyX < IDLE_ZONES * ZONE_W && !this.idleZoneQueued) {
+      // between runs, build the city further ahead (one zone per frame, after the frame), so a
+      // long run rarely has to stop and build a zone mid-swing
+      this.idleZoneQueued = true;
+      setTimeout(() => {
+        this.idleZoneQueued = false;
+        if (this.live && this.mode !== 'run' && this.endless === e && !e.broken) e.next();
+      }, 0);
     }
     for (let i = Math.max(0, first); i <= last && !busy && this.queuedChunk < 0; i++) {
       if (this.chunkMap.has(i)) continue;
@@ -1569,6 +1642,8 @@ export class Play extends Phaser.Scene {
       this.dropChunk(i, img);
     }
   }
+
+  private idleZoneQueued = false;
 
   private bakeQueued(): void {
     const i = this.queuedChunk;
@@ -1859,6 +1934,10 @@ export class Play extends Phaser.Scene {
     const par = this.ghostAt(this.parPath, ghostTick, alpha);
     if (par) drawSwinger(g, PAR_LOOK, par.x, par.y, pose(1), FIGURE_SCALE, 0.3);
     this.others.forEach((o, i) => {
+      if (this.ghostsOff && !o.challenge) {
+        this.tagTexts[i]?.setVisible(false);
+        return;
+      }
       const q = this.ghostAt(o.path, ghostTick, alpha);
       if (q) drawSwinger(g, this.viewLook(o.look, o.username), q.x, q.y, pose(1), FIGURE_SCALE, 0.35);
       const tag = this.tagTexts[i];
@@ -2262,7 +2341,13 @@ export class Play extends Phaser.Scene {
       .setText(isMuted() ? '🔇' : '🔊')
       .setPosition(w - pad2, pad2 + 62)
       .setVisible(this.mode !== 'run');
-    this.helpBtn.setPosition(w - pad2 - this.muteBtn.width - 8, pad2 + 62).setVisible(this.mode !== 'run' && !this.watch && tg.kind !== 'tutorial' && tg.kind !== 'test');
+    const helpOn = this.mode !== 'run' && !this.watch && tg.kind !== 'tutorial' && tg.kind !== 'test';
+    this.helpBtn.setPosition(w - pad2 - this.muteBtn.width - 8, pad2 + 62).setVisible(helpOn);
+    this.ghostBtn
+      .setText(this.ghostsOff ? '👻✕' : '👻')
+      .setAlpha(this.ghostsOff ? 0.6 : 1)
+      .setPosition(this.helpBtn.x - (helpOn ? this.helpBtn.width + 8 : 0), pad2 + 62)
+      .setVisible(this.mode !== 'run' && !this.watch && this.others.some((o) => !o.challenge));
     this.zoneLeft.setVisible(this.mode === 'run' && !this.watch);
     this.zoneRight.setVisible(this.mode === 'run' && !this.watch);
     const sv = this.server;
@@ -2373,8 +2458,8 @@ export class Play extends Phaser.Scene {
     if (share) {
       const st = this.shareState;
       this.shareBtn
-        .setText(st === 'idle' ? '↗  Share my result' : st === 'sending' ? 'Sharing…' : st === 'done' ? 'Shared in the comments ✓' : `Couldn't share: ${st}`)
-        .setBackgroundColor(st === 'done' ? '#2fe0b0' : st === 'idle' || st === 'sending' ? '#ffd84a' : '#ff8a8d')
+        .setText(st === 'idle' || st === 'asking' ? '↗  Share my result' : st === 'sending' ? 'Sharing…' : st === 'done' ? 'Shared in the results thread ✓' : st === 'done-top' ? 'Posted in the comments ✓' : `Couldn't share: ${st}`)
+        .setBackgroundColor(st.startsWith('done') ? '#2fe0b0' : st === 'idle' || st === 'asking' || st === 'sending' ? '#ffd84a' : '#ff8a8d')
         .setAlign('center')
         .setWordWrapWidth(w - 64)
         .setPosition(w / 2, this.msg2.y + this.msg2.height + 26);

@@ -1,13 +1,16 @@
-// "Share my result": a Wordle-style card posted as a comment on the post you're playing in.
-// The server writes the text from verified data (best time, rank, streak, distance); the
-// client only adds a row of level emoji, checked against a fixed alphabet. So the button can
-// never be used to post arbitrary text.
+// "Share my result": a Wordle-style card the player posts (as themselves, only when they tap
+// Share) on the post they're playing in. The server writes the card from verified data (best
+// time, rank, streak, distance); the client only adds a row of level emoji, checked against a
+// fixed alphabet. Following the Devvit rules for score comments:
+// - a plain score card is a reply to the app's one stickied "results" comment on the post,
+//   so repetitive scores stay folded away;
+// - if the player writes their own message, it may be a top-level comment (message + card).
 
 import { medalFor, MEDAL_EMOJI } from '../medals.ts';
 import { twistFor } from '../sim/daily.ts';
 import type { KV } from './kv.ts';
 import { parseEndlessBest } from './endless.ts';
-import { TWIST_TITLES } from './daily-post.ts';
+import { TWIST_TITLES, threadKey } from './daily-post.ts';
 import { RunRejected, addChallenge, courseFor, currentStreak, dayOf, parseBest, parseStreak } from './service.ts';
 
 export const MAX_SHARES_PER_DAY = 5;
@@ -17,7 +20,26 @@ const fmt = (ticks: number): string => (ticks / 120).toFixed(2);
 const prettyDay = (day: string): string =>
   new Date(`${day}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
 
-export type ShareRequest = { kind: 'daily' | 'endless'; levels?: string };
+export type ShareRequest = { kind: 'daily' | 'endless'; levels?: string; note?: string };
+
+export const NOTE_MAX = 280;
+/** The text of the app's stickied comment that score cards reply to. */
+export const RESULTS_THREAD_TEXT =
+  "🏁 **Today's results**\n\nTap **Share** after a run and your result is posted here as a reply. Add a message to it and it goes in the main comments instead.";
+
+/** The player's own words for a top-level comment: trimmed, one paragraph-ish, capped. Null = none. */
+export const cleanNote = (v: unknown): string | null => {
+  if (typeof v !== 'string') return null;
+  const t = v.replace(/\r/g, '').replace(/\n{3,}/g, '\n\n').trim().slice(0, NOTE_MAX).trim();
+  return /[\p{L}\p{N}]/u.test(t) ? t : null;
+};
+
+export type ShareOps = {
+  /** the app posts the results comment on the post (stickied when it can) and returns its id */
+  thread: (postId: string) => Promise<string>;
+  /** a comment by the player under `parentId`: the post (t3) or a comment (t1) */
+  reply: (parentId: string, text: string) => Promise<void>;
+};
 
 /** Builds the comment text. Throws RunRejected if there is nothing (verified) to share. */
 export const shareText = async (kv: KV, user: string, body: unknown, now: Date): Promise<string> => {
@@ -53,19 +75,41 @@ export const shareText = async (kv: KV, user: string, body: unknown, now: Date):
   ].join('\n');
 };
 
-/** Rate-limited share: builds the text, then `post` puts it in the comments. */
+/** The results comment on this post, made the first time someone shares there. */
+const resultsThread = async (kv: KV, postId: string, ops: ShareOps, fresh = false): Promise<string> => {
+  const known = fresh ? undefined : await kv.get(threadKey(postId));
+  if (known) return known;
+  const id = await ops.thread(postId);
+  await kv.set(threadKey(postId), id);
+  return id;
+};
+
+/** Rate-limited share: builds the card, then the player posts it (see the rules at the top). */
 export const shareRun = async (
   kv: KV,
   user: string,
   body: unknown,
   now: Date,
-  post: (text: string) => Promise<void>,
-): Promise<{ type: 'share'; text: string }> => {
-  const text = await shareText(kv, user, body, now);
+  postId: string,
+  ops: ShareOps,
+): Promise<{ type: 'share'; text: string; where: 'thread' | 'top' }> => {
+  const card = await shareText(kv, user, body, now);
   const n = await kv.hIncrBy(`share:${dayOf(now)}`, user, 1);
   if (n > MAX_SHARES_PER_DAY) throw new RunRejected('too many shares today');
-  await post(text);
+  const note = cleanNote((body as Record<string, unknown>).note);
+  const text = note ? `${note}\n\n---\n\n${card}` : card;
+  if (note) await ops.reply(postId, text);
+  else {
+    const thread = await resultsThread(kv, postId, ops);
+    try {
+      await ops.reply(thread, text);
+    } catch (e) {
+      // the results comment may have been removed: make a new one and try once more
+      console.error('reply to results comment failed, making a new one', e);
+      await ops.reply(await resultsThread(kv, postId, ops, true), text);
+    }
+  }
   // a shared daily run becomes a ghost challenge anyone can race today
   if ((body as Record<string, unknown>).kind === 'daily') await addChallenge(kv, user, now);
-  return { type: 'share', text };
+  return { type: 'share', text, where: note ? 'top' : 'thread' };
 };

@@ -102,14 +102,18 @@ export const recapText = (y: DaySummary, today: string): string => {
   lines.push(
     `${y.players} ${y.players === 1 ? 'player' : 'players'} swung, ${y.finishes} ${y.finishes === 1 ? 'run' : 'runs'} reached the finish.`,
     '',
-    `${featureDay(today) ? `It's **${featureDay(today)}**: ${SECTION_INFO[featureFor(today)].blurb} ` : ''}Today's twist: **${TWIST_TITLES[twistFor(today)]}**. Same course for everyone. Post your time below.`,
+    `${featureDay(today) ? `It's **${featureDay(today)}**: ${SECTION_INFO[featureFor(today)].blurb} ` : ''}Today's twist: **${TWIST_TITLES[twistFor(today)]}**. Same course for everyone. Tap **Share** after a run and your result is posted as a reply here.`,
   );
   return lines.join('\n');
 };
 
+/** Redis key: the stickied comment on a post that shared score cards reply to. */
+export const threadKey = (postId: string): string => `sharethread:${postId}`;
+
 export type RedditOps = {
   submit: (o: { title: string; postData: DailyPostData; text: string }) => Promise<{ postId: string; url: string }>;
-  comment: (postId: string, text: string) => Promise<void>;
+  /** the app's recap comment, stickied; returns its id (score cards are shared as replies to it) */
+  comment: (postId: string, text: string) => Promise<string | void>;
   /** pin the new post, unpin the old one (best effort: needs the app to be a moderator) */
   pin: (postId: string, previous: string | null) => Promise<void>;
 };
@@ -135,7 +139,8 @@ export const runDailyPost = async (kv: KV, now: Date, ops: RedditOps): Promise<D
   await kv.set(K.latest, post.postId);
   // the post exists now: a failing comment or pin must not make the job create a second one
   try {
-    await ops.comment(post.postId, recap);
+    const id = await ops.comment(post.postId, recap);
+    if (id) await kv.set(threadKey(post.postId), id);
   } catch (e) {
     console.error('daily recap comment failed', e);
   }

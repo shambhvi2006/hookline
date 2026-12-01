@@ -1,8 +1,11 @@
 import { reddit } from '@devvit/web/server';
 import type { RedditOps } from '../../shared/service/daily-post';
 import type { PostLevel } from '../../shared/service/levels';
+import { RESULTS_THREAD_TEXT } from '../../shared/service/share';
+import type { ShareOps } from '../../shared/service/share';
 
 type T3 = `t3_${string}`;
+type T1 = `t1_${string}`;
 const asT3 = (id: string): T3 => (id.startsWith('t3_') ? (id as T3) : `t3_${id}`);
 
 /** Reddit calls for the daily post (runDailyPost keeps the logic testable). */
@@ -12,7 +15,9 @@ export const dailyOps: RedditOps = {
     return { postId: post.id, url: post.url };
   },
   comment: async (postId, text) => {
-    await reddit.submitComment({ id: asT3(postId), text, runAs: 'APP' });
+    const c = await reddit.submitComment({ id: asT3(postId), text, runAs: 'APP' });
+    await stickyComment(c);
+    return c.id;
   },
   pin: async (postId, previous) => {
     if (previous) {
@@ -36,12 +41,24 @@ export const postLevel: PostLevel = async ({ id, name, creator }) => {
   return { postId: post.id, url: post.url };
 };
 
-/** A player's shared result: posted as them (they tapped Share); as the app, with their name, if that isn't allowed. */
-export const shareComment = async (postId: string, user: string, text: string): Promise<void> => {
+/** Pins an app comment to the top of the post (needs the app to be a moderator; best effort). */
+const stickyComment = async (c: { distinguish(makeSticky?: boolean): Promise<void> }): Promise<void> => {
   try {
-    await reddit.submitComment({ id: asT3(postId), text, runAs: 'USER' });
+    await c.distinguish(true);
   } catch (e) {
-    console.error('share as user failed, posting as the app', e);
-    await reddit.submitComment({ id: asT3(postId), text: `u/${user} shared their run:\n\n${text}`, runAs: 'APP' });
+    console.error('sticky comment failed (is the app a moderator?)', e);
   }
+};
+
+/** Share: the app's stickied results comment, and the player's own comments (runAs USER, never the app). */
+export const shareOps: ShareOps = {
+  thread: async (postId) => {
+    const c = await reddit.submitComment({ id: asT3(postId), text: RESULTS_THREAD_TEXT, runAs: 'APP' });
+    await stickyComment(c);
+    return c.id;
+  },
+  reply: async (parentId, text) => {
+    const id: T1 | T3 = parentId.startsWith('t1_') ? (parentId as T1) : asT3(parentId);
+    await reddit.submitComment({ id, text, runAs: 'USER' });
+  },
 };

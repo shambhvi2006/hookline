@@ -39,11 +39,13 @@ document.addEventListener('DOMContentLoaded', () => {
   const container = document.getElementById('game-container');
   const startW = Math.max(1, Math.round(container?.clientWidth || window.innerWidth));
   const startH = Math.max(1, Math.round(container?.clientHeight || window.innerHeight));
-  const game = new Phaser.Game({ ...config, scale: { ...config.scale, width: startW * RES, height: startH * RES } });
+  const game = new Phaser.Game({ ...config, scale: { ...config.scale, width: Math.round(startW * RES), height: Math.round(startH * RES) } });
   const fitToContainer = (): void => {
     const w = Math.max(1, Math.round(container?.clientWidth ?? window.innerWidth));
     const h = Math.max(1, Math.round(container?.clientHeight ?? window.innerHeight));
-    if (game.scale.width !== w * RES || game.scale.height !== h * RES) game.scale.resize(w * RES, h * RES);
+    const cw = Math.round(w * RES); // RES can be 1.5: keep the canvas a whole number of pixels
+    const ch = Math.round(h * RES);
+    if (game.scale.width !== cw || game.scale.height !== ch) game.scale.resize(cw, ch);
     game.scale.setZoom(1 / RES);
   };
   game.events.once(Phaser.Core.Events.READY, fitToContainer);

@@ -24,7 +24,7 @@ import { RunRejected, getLeaderboard, getLook, getToday, reportArt, saveLook, su
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
 import { getEndless, getEndlessBoard, submitEndlessRun } from '../../shared/service/endless';
 import { getSplash } from '../../shared/service/daily-post';
-import { postLevel, shareComment } from '../core/post';
+import { postLevel, shareOps } from '../core/post';
 import { shareRun } from '../../shared/service/share';
 import { redisKV } from '../core/redisKV';
 import { buy, equip, getWallet } from '../../shared/service/wallet';
@@ -284,7 +284,7 @@ api.post('/share', async (c) => {
   if (!postId) return fail(c, 400, 'open a Hookline post to share');
   try {
     const body: unknown = await c.req.json();
-    return c.json(await shareRun(redisKV, user, body, new Date(), (text) => shareComment(postId, user, text)));
+    return c.json(await shareRun(redisKV, user, body, new Date(), postId, shareOps));
   } catch (e) {
     return rejected(c, e, 'share');
   }

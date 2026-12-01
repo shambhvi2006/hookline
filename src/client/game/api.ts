@@ -42,10 +42,17 @@ export const reportArt = (username: string): Promise<{ type: 'report'; hidden: b
   call<{ type: 'report'; hidden: boolean }>('/api/report-art', 'report', { method: 'POST', body: JSON.stringify({ username }) });
 
 /** Shares your verified result as a comment on this post. Reports the server's reason when it says no. */
-export const shareResult = async (body: { kind: 'daily' | 'endless'; levels?: string }): Promise<{ ok: true } | { error: string }> => {
+export const shareResult = async (body: {
+  kind: 'daily' | 'endless';
+  levels?: string;
+  note?: string;
+}): Promise<{ ok: true; where: 'thread' | 'top' } | { error: string }> => {
   try {
     const res = await fetch('/api/share', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-    if (res.ok) return { ok: true };
+    if (res.ok) {
+      const data = (await res.json().catch(() => null)) as { where?: unknown } | null;
+      return { ok: true, where: data?.where === 'top' ? 'top' : 'thread' };
+    }
     const data = (await res.json().catch(() => null)) as { message?: unknown } | null;
     return { error: typeof data?.message === 'string' ? data.message : `server said ${res.status}` };
   } catch {
