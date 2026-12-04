@@ -22,10 +22,10 @@ const deviceRes = Math.min(2, Math.max(1, Math.round((window.devicePixelRatio ||
  */
 export let RES = Math.min(deviceRes, savedRes() ?? deviceRes);
 
-/** One step less sharp (2 → 1.5 → 1), remembered for next time. False if already at 1. */
+/** One step less sharp (2 → 1.5 → 1.25 → 1), remembered for next time. False if already at 1. */
 export const lowerRes = (): boolean => {
   if (RES <= 1) return false;
-  RES = RES > 1.5 ? 1.5 : 1;
+  RES = RES > 1.5 ? 1.5 : RES > 1.25 ? 1.25 : 1;
   try {
     window.localStorage.setItem(RES_KEY, String(RES));
   } catch {

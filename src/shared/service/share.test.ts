@@ -20,6 +20,7 @@ const fakeOps = () => {
       return `t1_res${log.threads.length}`;
     },
     reply: async (parent, text) => void log.replies.push([parent, text]),
+    gone: async (id) => id === 't1_gone',
   };
   return { log, ops };
 };
@@ -99,4 +100,15 @@ void test('if the results comment was removed, a new one is made', async () => {
   await shareRun(kv, 'a1', { kind: 'daily' }, NOW, 't3_p', flaky);
   assert.deepEqual(log.replies.map((x) => x[0]), ['t1_res1']);
   assert.equal(await kv.get('sharethread:t3_p'), 't1_res1');
+});
+
+void test('a share that fails for another reason does not make a new results comment', async () => {
+  const kv = new MemoryKV();
+  await submitRun(kv, 'a1', { day: DAY, log: courseFor(DAY).parLog }, NOW);
+  const { log, ops } = fakeOps();
+  await kv.set('sharethread:t3_p', 't1_live');
+  const failing: ShareOps = { ...ops, reply: async () => Promise.reject(new Error('rate limited')) };
+  await assert.rejects(shareRun(kv, 'a1', { kind: 'daily' }, NOW, 't3_p', failing), /rate limited/);
+  assert.deepEqual(log.threads, []);
+  assert.equal(await kv.get('sharethread:t3_p'), 't1_live');
 });

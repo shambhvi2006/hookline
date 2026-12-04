@@ -61,4 +61,12 @@ export const shareOps: ShareOps = {
     const id: T1 | T3 = parentId.startsWith('t1_') ? (parentId as T1) : asT3(parentId);
     await reddit.submitComment({ id, text, runAs: 'USER' });
   },
+  gone: async (commentId) => {
+    try {
+      const c = await reddit.getCommentById(commentId as T1);
+      return c.removed || c.body === '[deleted]' || c.body === '[removed]';
+    } catch {
+      return true;
+    }
+  },
 };

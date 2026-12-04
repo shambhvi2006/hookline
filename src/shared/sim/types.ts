@@ -109,6 +109,10 @@ export type PlayerState = {
   floodTicks: number[];
   paints: number;
   cats: number;
+  /** tick of the last fresh press (hold after no hold); a roof hop needs one, see HOP_BUFFER */
+  pressTick: number;
+  /** hold on the previous tick, for every run (`held` is only kept with a power) */
+  lastHold: boolean;
 };
 
 /** One entry per input *change*. Ticks must be strictly increasing. */

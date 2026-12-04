@@ -39,6 +39,8 @@ export type ShareOps = {
   thread: (postId: string) => Promise<string>;
   /** a comment by the player under `parentId`: the post (t3) or a comment (t1) */
   reply: (parentId: string, text: string) => Promise<void>;
+  /** true if the results comment was deleted or removed (only then is a new one made) */
+  gone: (commentId: string) => Promise<boolean>;
 };
 
 /** Builds the comment text. Throws RunRejected if there is nothing (verified) to share. */
@@ -98,18 +100,28 @@ export const shareRun = async (
   if (n > MAX_SHARES_PER_DAY) throw new RunRejected('too many shares today');
   const note = cleanNote((body as Record<string, unknown>).note);
   const text = note ? `${note}\n\n---\n\n${card}` : card;
+  try {
+    await postShare(kv, postId, ops, note, text);
+  } catch (e) {
+    await kv.hIncrBy(`share:${dayOf(now)}`, user, -1); // a failed share doesn't use up one of today's
+    throw e;
+  }
+  // a shared daily run becomes a ghost challenge anyone can race today
+  if ((body as Record<string, unknown>).kind === 'daily') await addChallenge(kv, user, now);
+  return { type: 'share', text, where: note ? 'top' : 'thread' };
+};
+
+const postShare = async (kv: KV, postId: string, ops: ShareOps, note: string | null, text: string): Promise<void> => {
   if (note) await ops.reply(postId, text);
   else {
     const thread = await resultsThread(kv, postId, ops);
     try {
       await ops.reply(thread, text);
     } catch (e) {
-      // the results comment may have been removed: make a new one and try once more
-      console.error('reply to results comment failed, making a new one', e);
+      // only a removed results comment gets replaced; any other failure is reported as it is
+      if (!(await ops.gone(thread))) throw e;
+      console.error('results comment was removed, making a new one');
       await ops.reply(await resultsThread(kv, postId, ops, true), text);
     }
   }
-  // a shared daily run becomes a ghost challenge anyone can race today
-  if ((body as Record<string, unknown>).kind === 'daily') await addChallenge(kv, user, now);
-  return { type: 'share', text, where: note ? 'top' : 'thread' };
 };

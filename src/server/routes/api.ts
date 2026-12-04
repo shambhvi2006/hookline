@@ -286,6 +286,7 @@ api.post('/share', async (c) => {
     const body: unknown = await c.req.json();
     return c.json(await shareRun(redisKV, user, body, new Date(), postId, shareOps));
   } catch (e) {
+    if (String(e).includes('Ratelimit')) return fail(c, 429, 'Reddit says wait a few seconds, then try again');
     return rejected(c, e, 'share');
   }
 });

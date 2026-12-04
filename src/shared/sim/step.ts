@@ -52,7 +52,16 @@ export const newPlayer = (course: Course, power: Power | null = null): PlayerSta
   floodTicks: (course.floods ?? []).map(() => -1),
   paints: 0,
   cats: 0,
+  pressTick: -1000,
+  lastHold: false,
 });
+
+/**
+ * A roof hop needs a fresh press, on the roof or at most this many ticks (0.1 s) before landing.
+ * Still holding from earlier (waiting for the next hook) never hops: you run along the roof and
+ * grab the first hook that comes into reach, so the same input always does the same thing.
+ */
+export const HOP_BUFFER = 12;
 
 export const GATE_W = 12;
 export const PAINT_RADIUS = 10;
@@ -117,6 +126,8 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   if (p.dead || p.finished) return p;
   p.tick++;
   const tick = p.tick;
+  if (input.hold && !p.lastHold) p.pressTick = tick;
+  p.lastHold = input.hold;
 
   if (input.hold && p.hook === -1) {
     const opts = hookOptions(course, p, tick);
@@ -132,7 +143,7 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   // On a roof with nothing in reach, pressing hops: keep holding and you grab the first hook
   // that comes into range on the way up. Lets you get back to swinging after a slide.
   const power = p.power ?? null;
-  if (input.hold && p.hook === -1 && p.onRoof) {
+  if (input.hold && p.hook === -1 && p.onRoof && tick - p.pressTick <= HOP_BUFFER) {
     p.vy = -ROOF_JUMP_SPEED * jumpMult(power);
     if (power) p.vx += jumpPush(power);
   }
