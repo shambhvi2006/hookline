@@ -25,7 +25,7 @@ export type TodayResponse = {
   twist: Twist;
   /** null when not logged in: you can play, but runs aren't saved */
   username: string | null;
-  me: { best: BestRun | null; rank: number | null; attempts: number; streak: number; bestRankEver: number | null };
+  me: { best: BestRun | null; rank: number | null; attempts: number; streak: number; bestRankEver: number | null; tutorialDone?: boolean };
   /** fastest players today (with input logs so their ghosts can be replayed) */
   top: Ghost[];
   /** where people died today: bucket start x → count */

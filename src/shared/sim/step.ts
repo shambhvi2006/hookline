@@ -60,11 +60,11 @@ export const newPlayer = (course: Course, power: Power | null = null): PlayerSta
 });
 
 /**
- * A roof hop needs a fresh press, on the roof or at most this many ticks (0.1 s) before landing.
+ * A roof hop needs a fresh press, on the roof or at most this many ticks (0.2 s) before landing.
  * Still holding from earlier (waiting for the next hook) never hops: you run along the roof and
  * grab the first hook that comes into reach, so the same input always does the same thing.
  */
-export const HOP_BUFFER = 12;
+export const HOP_BUFFER = 24;
 
 export const GATE_W = 12;
 export const PAINT_RADIUS = 10;
@@ -149,13 +149,6 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
         p.noGrab = true;
       }
     }
-    // super jump: a fresh press on a roof always hops, even with a hook in reach
-    // (keep holding and you grab on the way up)
-    if (power.id === 'jump' && p.onRoof && p.hook === -1 && tick - p.pressTick <= HOP_BUFFER && input.hold) {
-      p.vy = -ROOF_JUMP_SPEED * jumpMult(power);
-      p.vx += jumpPush(power);
-      p.noGrab = true;
-    }
     // dash charges also come back in the air, one every DASH_RECHARGE ticks
     if (power.id === 'dash') {
       if (p.charges < powerCharges(power)) {
@@ -169,7 +162,15 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     if (p.invuln > 0) p.invuln--;
   }
 
-  if (input.hold && p.hook === -1 && !p.noGrab) {
+  // A tap on a roof always hops (a fresh press on the roof, or up to HOP_BUFFER before landing),
+  // even with a hook in reach: keep holding and you grab the first hook on the way up.
+  // Holding from earlier never hops: you run along the roof and grab the next hook.
+  const hop = input.hold && p.hook === -1 && p.onRoof && tick - p.pressTick <= HOP_BUFFER;
+  if (hop) {
+    p.vy = -ROOF_JUMP_SPEED * jumpMult(power);
+    p.vx += jumpPush(power);
+  }
+  if (input.hold && p.hook === -1 && !p.noGrab && !hop) {
     const opts = hookOptions(course, p, tick);
     const idx = opts[input.choice];
     const h = course.hooks[idx];
@@ -180,11 +181,6 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
     }
   }
   if (!input.hold && p.hook !== -1) p.hook = -1;
-  // On a roof with nothing in reach, pressing hops: keep holding and you grab the first hook
-  // that comes into range on the way up. Lets you get back to swinging after a slide.
-  if (input.hold && p.hook === -1 && p.onRoof && tick - p.pressTick <= HOP_BUFFER && power?.id !== 'jump') {
-    p.vy = -ROOF_JUMP_SPEED * jumpMult(power);
-  }
   const safe = p.invuln > 0;
   const wasOnRoof = p.onRoof;
 

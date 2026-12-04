@@ -154,7 +154,13 @@ export const recordRun = (today: string, finished: boolean): void => {
 };
 
 export const hasSeenHowTo = (): boolean => read('hookline:practice:v1') === true;
-export const markHowToSeen = (): void => write('hookline:practice:v1', true);
+export const markHowToSeen = (): void => {
+  write('hookline:practice:v1', true);
+  // the server remembers it too: Reddit's webview doesn't always keep localStorage
+  void fetch('/api/tutorial', { method: 'POST' }).catch(() => undefined);
+};
+/** The server says this player is past the practice run (keep it locally, no request). */
+export const knowHowToSeen = (): void => write('hookline:practice:v1', true);
 
 /** Drops per-day records (daily and endless) older than `keepDays`: they keep each day's best
  *  input log, so without this the storage quota would fill up over months of play. */

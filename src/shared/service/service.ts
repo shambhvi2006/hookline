@@ -32,6 +32,8 @@ const K = {
   look: (user: string) => `look:${user}`,
   streak: (user: string) => `streak:${user}`,
   bestRank: (user: string) => `bestrank:${user}`,
+  /** finished or skipped the first-visit practice run */
+  tutorial: (user: string) => `tutorial:${user}`,
   /** ghost challenges posted today: member = user, score = -time (newest first) */
   challenges: (day: string) => `chal:${day}`,
   artReport: (target: string, reporter: string) => `artrep:${target}:${reporter}`,
@@ -133,6 +135,11 @@ export const reportArt = async (kv: KV, reporter: string, body: unknown): Promis
 
 // ---------------------------------------------------------------- today
 
+/** The player finished or skipped the practice run: never show it again, on any device. */
+export const markTutorial = async (kv: KV, user: string): Promise<void> => {
+  await kv.set(K.tutorial(user), '1');
+};
+
 export const getToday = async (kv: KV, user: string | null, now: Date): Promise<TodayResponse> => {
   const day = dayOf(now);
   const daily = courseFor(day);
@@ -150,14 +157,15 @@ export const getToday = async (kv: KV, user: string | null, now: Date): Promise<
   });
 
   await markLive(kv, user, now);
-  let me: TodayResponse['me'] = { best: null, rank: null, attempts: 0, streak: 0, bestRankEver: null };
+  let me: TodayResponse['me'] = { best: null, rank: null, attempts: 0, streak: 0, bestRankEver: null, tutorialDone: false };
   if (user) {
-    const [best, rank, attempts, streak, bestRank] = await Promise.all([
+    const [best, rank, attempts, streak, bestRank, tutorial] = await Promise.all([
       kv.get(K.best(day, user)),
       rankOf(kv, day, user),
       kv.hGet(K.attempts(day), user),
       kv.get(K.streak(user)),
       kv.get(K.bestRank(user)),
+      kv.get(K.tutorial(user)),
     ]);
     me = {
       best: parseBest(best),
@@ -165,6 +173,8 @@ export const getToday = async (kv: KV, user: string | null, now: Date): Promise<
       attempts: Number(attempts ?? 0),
       streak: currentStreak(parseStreak(streak), day),
       bestRankEver: bestRank ? Number(bestRank) : null,
+      // anyone who has played a daily before has seen enough: no practice run again
+      tutorialDone: !!tutorial || !!streak,
     };
   }
 

@@ -82,6 +82,18 @@ void test('a quick second tap after letting go dashes instead of grabbing', () =
   assert.equal(p.charges, 1);
 });
 
+void test('a tap on a roof always hops, with or without a hook in reach', () => {
+  for (const hooks of [[], [{ bx: START_X + 40, y: 200, amp: 0, freq: 0, phase: 0 }]]) {
+    const c = flat({ hooks });
+    const p = newPlayer(c);
+    const idle: Input = { hold: false, choice: 'auto' };
+    while (!p.onRoof) step(c, p, idle);
+    for (let i = 0; i < 30; i++) step(c, p, idle); // sliding along the roof
+    step(c, p, { hold: true, choice: 'auto' });
+    assert.ok(p.vy < -100, `hooks: ${hooks.length}`);
+  }
+});
+
 void test('super jump hops even with a hook in reach', () => {
   const c = flat({ hooks: [{ bx: START_X + 40, y: 200, amp: 0, freq: 0, phase: 0 }] });
   const p = newPlayer(c, { id: 'jump', level: 1 });

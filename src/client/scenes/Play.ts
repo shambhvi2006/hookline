@@ -44,7 +44,7 @@ import {
 import type { Choice, Course, DailyCourse, InputLog, ModeId, ModeLevel, Pickup, PlayerState, Power, Prompt } from '../../shared/sim';
 import { STARTER_ART } from '../../shared/swinger';
 import type { Look } from '../../shared/swinger';
-import { read, write, demoSeen, markDemoSeen, emptyDay, hasSeenHowTo, markHowToSeen, loadDay, loadProgress, recordAchievement, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
+import { read, write, demoSeen, markDemoSeen, emptyDay, hasSeenHowTo, knowHowToSeen, markHowToSeen, loadDay, loadProgress, recordAchievement, loadHiddenArtists, loadHideArt, loadLook, loadTotalAttempts, recordRun, saveDay, saveServerProgress, saveTotalAttempts } from '../game/storage';
 import { getTarget, recordClear, setTarget, takeBootLevel } from '../game/levelStore';
 import type { PlayTarget } from '../game/levelStore';
 import { fetchEndless, fetchToday, postEndlessRun, postLevelRun, postModeRun, postRun, shareResult } from '../game/api';
@@ -74,7 +74,6 @@ type Pt = { x: number; y: number };
 
 const WORLD_ID = 'neon-night';
 const RESTART_LOCK_MS = 350; // the Retry button ignores taps right after a run ends (no accidental restarts)
-const MENU_DELAY_MS = 700; // the mode switch and dock come back this long after a run ends (stray taps)
 const HINT_ATTEMPTS = 3;
 const CHUNK_W = 1024;
 const CHUNK_TOP = -420; // world y covered by baked chunks
@@ -87,7 +86,7 @@ const DEPTH_X = 14; // fake-3D extrusion of buildings (px right / up)
 const DEPTH_Y = -9;
 const LAYER_W = 2048; // parallax texture width (tiles)
 const POWER_HOW: Record<Power['id'], string> = { jump: 'tap on a roof', dash: 'let go + tap fast', shield: 'automatic', rope: 'automatic' };
-const FIGURE_SCALE = 1; // drawn at hitbox size: what you see touching is what kills you
+const FIGURE_SCALE = 1.25;
 const DOCK_H = 62; // bottom menu dock
 const TAB_H = 44; // Daily / Endless / Levels switch above the dock
 const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -276,10 +275,12 @@ export class Play extends Phaser.Scene {
   private passedBest = false;
   private bestTag!: Phaser.GameObjects.Text;
   private gearBtn!: Phaser.GameObjects.Text;
+  private helpBtn!: Phaser.GameObjects.Text;
   private menuOpen = false;
   /** 👻 button: show or hide the ghosts (saved): par, your best and other players'; only a challenger you picked stays */
   /** after a run: the only way back in (taps elsewhere do nothing), see press() */
   private retryBtn!: Phaser.GameObjects.Text;
+  private homeBtn!: Phaser.GameObjects.Text;
   /** a press since the last sim tick: a quick tap during a slow frame still counts as one tick of hold */
   private tapLatch = false;
   private ghostsOff = read('hookline:ghostsOff') === true;
@@ -322,7 +323,6 @@ export class Play extends Phaser.Scene {
   private chalIdx = -1;
   private chalBtn!: Phaser.GameObjects.Text;
   /** the end-of-run message didn't fit above the level map last frame: hide the map */
-  private mapCrowded = false;
 
   constructor() {
     super('Play');
@@ -452,6 +452,14 @@ export class Play extends Phaser.Scene {
       sfx.click();
       this.retry();
     });
+    this.homeBtn = bigBtn('⌂  Home', '#2a2f6a', THEME.hud).setFontSize(22).setPadding(30, 18, 30, 18);
+    this.homeBtn.on('pointerup', () => {
+      if (!this.homeBtn.visible || this.time.now - this.endedAt < RESTART_LOCK_MS) return;
+      sfx.click();
+      this.resetRun();
+      this.mode = 'ready'; // the start screen: modes, swinger, rewards, ranks
+      this.snapCamera();
+    });
     this.redoBtn.on('pointerup', () => {
       if (!this.redoBtn.visible) return;
       sfx.click();
@@ -487,6 +495,20 @@ export class Play extends Phaser.Scene {
       .setBackgroundColor('#2a2f6a')
       .setShadow(0, 0, '#000', 0)
       .setInteractive({ useHandCursor: true });
+    this.helpBtn = text(18, THEME.hud, '800')
+      .setOrigin(1, 0)
+      .setText('?')
+      .setPadding(17, 10, 17, 10)
+      .setBackgroundColor('#2a2f6a')
+      .setShadow(0, 0, '#000', 0)
+      .setInteractive({ useHandCursor: true });
+    this.helpBtn.on('pointerup', () => {
+      if (this.mode === 'run' || this.menuOpen) return;
+      sfx.click();
+      // modes replay their demo; everywhere else: the practice run
+      if (this.target.kind === 'mode') this.startModeDemo();
+      else this.scene.start('Play', { target: { kind: 'tutorial' } });
+    });
     this.gearBtn.on('pointerup', () => {
       if (this.mode === 'run' || this.menuOpen) return;
       sfx.click();
@@ -518,6 +540,7 @@ export class Play extends Phaser.Scene {
       this.powerText,
       this.bestTag,
       this.gearBtn,
+      this.helpBtn,
       this.shareBtn,
       this.flowText,
       this.releaseText,
@@ -526,6 +549,7 @@ export class Play extends Phaser.Scene {
       this.redoBtn,
       this.nextBtn,
       this.retryBtn,
+      this.homeBtn,
       this.watchText,
       this.chalBtn,
       this.serverText,
@@ -642,6 +666,14 @@ export class Play extends Phaser.Scene {
       return;
     }
     this.server = t;
+    if (t.me.tutorialDone && !hasSeenHowTo()) {
+      knowHowToSeen();
+      // opened into the practice run only because this device forgot: go to the daily
+      if (this.target.kind === 'tutorial' && this.mode === 'ready') {
+        this.scene.start('Play', { target: { kind: 'daily' } });
+        return;
+      }
+    }
     void flushPending(t.day); // a best that didn't reach the server last time
     this.others = t.top
       .filter((g) => g.username !== t.username)
@@ -908,12 +940,11 @@ export class Play extends Phaser.Scene {
 
   /** ⚙: ghosts, sound, how to play. */
   private openMenu(): void {
-    const tg = this.target;
     this.menuOpen = true;
     void openSettings([
       { kind: 'toggle', icon: '👻', label: 'Ghosts', on: !this.ghostsOff, set: (on) => this.setGhostsOff(!on) },
       { kind: 'toggle', icon: '🔊', label: 'Sound', on: !isMuted(), set: (on) => setMuted(!on) },
-      { kind: 'action', icon: '?', label: tg.kind === 'mode' ? 'Watch the demo' : 'How to play', run: () => (tg.kind === 'mode' ? this.startModeDemo() : this.scene.start('HowTo')) },
+      { kind: 'action', icon: '📖', label: 'How to play (cards)', run: () => this.scene.start('HowTo') },
     ]).then(() => {
       this.menuOpen = false;
     });
@@ -2362,14 +2393,14 @@ export class Play extends Phaser.Scene {
     const bump = 1 + 0.25 * clamp(1 - (this.time.now - this.flowAt) / 180, 0, 1);
     this.flowText.setVisible(fl).setText(`FLOW ×${this.flow}`).setScale(bump).setPosition(w / 2, 96);
     const starsPanel = this.mode === 'won' && tg.kind === 'mode' && !this.watch && !!this.modeLv;
-    const justEnded = (this.mode === 'dead' || this.mode === 'won') && this.time.now - this.endedAt < MENU_DELAY_MS;
-    this.drawDock(this.mode !== 'run' && !starsPanel && !justEnded);
+    this.drawDock(this.mode === 'ready' || (tg.kind === 'tutorial' && this.mode !== 'run'));
     const pad2 = Math.max(14, Math.min(24, w * 0.04));
-    const gearOn = this.mode !== 'run' && !this.watch && tg.kind !== 'tutorial' && tg.kind !== 'test';
+    const gearOn = this.mode === 'ready' && !this.watch && tg.kind !== 'tutorial' && tg.kind !== 'test';
     this.gearBtn.setPosition(w - pad2, pad2 + 8).setVisible(gearOn);
+    this.helpBtn.setPosition(w - pad2 - this.gearBtn.width - 8, pad2 + 8).setVisible(gearOn);
     // the level name sits left of ⚙ between runs; daily start screen: the twist chip says it
     this.sectionText
-      .setX(gearOn ? w - pad2 - this.gearBtn.width - 10 : w - pad2)
+      .setX(gearOn ? w - pad2 - this.gearBtn.width - this.helpBtn.width - 18 : w - pad2)
       .setVisible(!(tg.kind === 'daily' && this.mode === 'ready'));
     this.zoneLeft.setVisible(this.mode === 'run' && !this.watch);
     this.zoneRight.setVisible(this.mode === 'run' && !this.watch);
@@ -2405,8 +2436,14 @@ export class Play extends Phaser.Scene {
       // a soft panel behind the centre message so it reads over any background
       const mw = Math.min(w - 24, Math.max(this.msg.displayWidth, this.msg2.visible ? this.msg2.width : 0) + 40);
       const top = this.msg.y - this.msg.displayHeight / 2 - 14;
-      const bottom = (this.msg2.visible && this.msg2.text ? this.msg2.y + this.msg2.height : this.msg.y + this.msg.displayHeight / 2) + 14;
-      g.fillStyle(0x070a1f, 0.55).fillRoundedRect(w / 2 - mw / 2, top, mw, bottom - top, 18);
+      let bottom = (this.msg2.visible && this.msg2.text ? this.msg2.y + this.msg2.height : this.msg.y + this.msg.displayHeight / 2) + 14;
+      let cw = mw;
+      if (this.retryBtn.visible) {
+        // one card around the result and its buttons
+        bottom = this.retryBtn.y + this.retryBtn.height / 2 + 18;
+        cw = Math.min(w - 24, Math.max(mw, this.retryBtn.width + this.homeBtn.width + 12 + 40));
+      }
+      g.fillStyle(0x070a1f, this.retryBtn.visible ? 0.78 : 0.55).fillRoundedRect(w / 2 - cw / 2, top, cw, bottom - top, 18);
     }
     if (this.mode === 'ready') {
       const beat = 1 + 0.05 * Math.sin(this.time.now / 260);
@@ -2489,10 +2526,16 @@ export class Play extends Phaser.Scene {
     }
     const retry = (this.mode === 'dead' || (this.mode === 'won' && tg.kind !== 'mode')) && !this.watch && this.demoIdx < 0 && tg.kind !== 'tutorial';
     this.retryBtn.setVisible(retry);
+    this.homeBtn.setVisible(retry);
     if (retry) {
+      // the result card: result, (share), then Retry and Home side by side
       const below = share ? this.shareBtn.y + this.shareBtn.height : this.msg2.visible ? this.msg2.y + this.msg2.height : this.msg.y + this.msg.displayHeight / 2;
       const ready = this.time.now - this.endedAt >= RESTART_LOCK_MS;
-      this.retryBtn.setPosition(w / 2, Math.min(below + 50, h - DOCK_H - 110)).setAlpha(ready ? 1 : 0.5);
+      const y = below + 52;
+      const gap = 12;
+      const total = this.retryBtn.width + gap + this.homeBtn.width;
+      this.homeBtn.setPosition(w / 2 - total / 2 + this.homeBtn.width / 2, y).setAlpha(ready ? 1 : 0.5);
+      this.retryBtn.setPosition(w / 2 + total / 2 - this.retryBtn.width / 2, y).setAlpha(ready ? 1 : 0.5);
     }
   }
 
@@ -2777,7 +2820,7 @@ export class Play extends Phaser.Scene {
 
   /** Level map: six levels as nodes on a path, with cleared state and stars found. */
   private mapShown(): boolean {
-    return (this.mode === 'dead' || this.mode === 'won') && !this.mapCrowded && !this.watch && this.target.kind === 'daily';
+    return false; // the result card is just the result, Retry and Home (the map was too busy)
   }
 
   /** Level map centre line: just above the dock and mode switch. */
@@ -2794,21 +2837,16 @@ export class Play extends Phaser.Scene {
     if (this.mode === 'run' || !this.msg.visible) {
       this.msg.setY(base);
       this.msg2.setY(base + 26);
-      this.mapCrowded = false;
       return;
     }
+    // keep the card (message, share, Retry / Home) on screen and above the dock
     const share = this.shareBtn.visible ? this.shareBtn.height + 26 : 0;
-    const height = this.msg.displayHeight / 2 + 26 + (this.msg2.visible ? this.msg2.height : 0) + share + 14;
-    const dockTop = h - DOCK_H - 10 - (this.modeTabs.length ? TAB_H + 8 : 0) - 8;
-    const wantMap = !this.watch && this.target.kind === 'daily';
-    const limit = wantMap ? this.mapY() - 52 : dockTop;
+    const buttons = this.retryBtn.visible ? 52 + 40 : 0;
+    const height = this.msg.displayHeight / 2 + 26 + (this.msg2.visible ? this.msg2.height : 0) + share + buttons + 14;
+    const dockOn = this.mode === 'ready' || this.target.kind === 'tutorial';
+    const bottom = h - 16 - (dockOn ? DOCK_H + 10 + (this.modeTabs.length ? TAB_H + 8 : 0) : 0);
     const minY = 118 + this.msg.displayHeight / 2;
-    let y = Math.min(base, limit - height);
-    if (y < minY) {
-      // not enough room above the map: drop the map instead
-      this.mapCrowded = wantMap;
-      y = Math.max(minY, Math.min(base, dockTop - height));
-    } else this.mapCrowded = false;
+    const y = Math.max(minY, Math.min(base, bottom - height));
     this.msg.setY(y);
     this.msg2.setY(y + 26);
   }

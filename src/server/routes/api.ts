@@ -20,7 +20,7 @@ import type {
   WatchResponse,
   RewardsResponse,
 } from '../../shared/api';
-import { RunRejected, getLeaderboard, getLook, getToday, reportArt, saveLook, submitRun } from '../../shared/service/service';
+import { RunRejected, getLeaderboard, getLook, getToday, markTutorial, reportArt, saveLook, submitRun } from '../../shared/service/service';
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
 import { getEndless, getEndlessBoard, submitEndlessRun } from '../../shared/service/endless';
 import { getSplash } from '../../shared/service/daily-post';
@@ -39,6 +39,12 @@ const fail = (c: HonoContext, status: 400 | 401 | 404 | 409 | 429 | 500, message
 
 /** Logged-out viewers can play, but nothing is saved for them. */
 const currentUser = (): string | null => context.username ?? null;
+
+api.post('/tutorial', async (c) => {
+  const user = currentUser();
+  if (user) await markTutorial(redisKV, user).catch((e: unknown) => console.error('tutorial failed', e));
+  return c.json({ type: 'ok' });
+});
 
 api.get('/today', async (c) => {
   try {
