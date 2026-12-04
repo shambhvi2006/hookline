@@ -147,14 +147,14 @@ export const POWER_INFO: Record<PowerId, { name: string; icon: string; color: nu
     name: 'Super Jump',
     icon: '⤒',
     color: 0x9be564,
-    blurb: 'Roof hops go higher and push you forward.',
+    blurb: 'Tap on a roof: a big hop up and forward.',
     level: (l) => `${Math.round(JUMP_MULT[l - 1]! ** 2 * 100)}% hop`,
   },
   dash: {
     name: 'Air Dash',
     icon: '»',
     color: 0x1fb6ff,
-    blurb: 'Tap in mid-air with no hook in reach to dash. Refills on roofs.',
+    blurb: 'Let go, then tap again fast: you dash forward. Refills every 3 s.',
     level: (l) => `${DASH_CHARGES[l - 1]} per landing`,
   },
   shield: {

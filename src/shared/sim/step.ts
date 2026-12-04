@@ -19,7 +19,7 @@ import {
 } from './constants.ts';
 import { clamp, dist, dsin } from './math.ts';
 import { dropRect, moverDistance } from './movers.ts';
-import { DASH_LIFT, DASH_SPEED, SHIELD_BOUNCE, SHIELD_TICKS, jumpMult, jumpPush, powerCharges, ropeMult } from './powers.ts';
+import { DASH_LIFT, DASH_RECHARGE, DASH_SPEED, DASH_WINDOW, SHIELD_BOUNCE, SHIELD_TICKS, jumpMult, jumpPush, powerCharges, ropeMult } from './powers.ts';
 import type { Power } from './powers.ts';
 import type { Course, DeathCause, Flood, Hook, HookOptions, Input, Pickup, PlayerState } from './types.ts';
 
@@ -54,6 +54,9 @@ export const newPlayer = (course: Course, power: Power | null = null): PlayerSta
   cats: 0,
   pressTick: -1000,
   lastHold: false,
+  releaseTick: -1000,
+  noGrab: false,
+  cool: 0,
 });
 
 /**
@@ -126,10 +129,47 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   if (p.dead || p.finished) return p;
   p.tick++;
   const tick = p.tick;
-  if (input.hold && !p.lastHold) p.pressTick = tick;
+  const fresh = input.hold && !p.lastHold;
+  if (fresh) p.pressTick = tick;
+  if (!input.hold && p.lastHold) p.releaseTick = tick;
   p.lastHold = input.hold;
+  if (!input.hold) p.noGrab = false;
 
-  if (input.hold && p.hook === -1) {
+  const power = p.power ?? null;
+  if (power) {
+    // dash: a fresh press in mid-air that is a quick second tap after letting go, or that has
+    // nothing to grab. The press is spent on the dash (no grab until you let go again).
+    if (power.id === 'dash' && fresh && p.hook === -1 && !p.onRoof && p.charges > 0) {
+      const quick = tick - p.releaseTick <= DASH_WINDOW;
+      if (quick || course.hooks[hookOptions(course, p, tick)[input.choice]] === undefined) {
+        p.charges--;
+        p.dashes++;
+        p.vx = Math.max(p.vx, 0) + DASH_SPEED;
+        p.vy = Math.min(p.vy, -DASH_LIFT);
+        p.noGrab = true;
+      }
+    }
+    // super jump: a fresh press on a roof always hops, even with a hook in reach
+    // (keep holding and you grab on the way up)
+    if (power.id === 'jump' && p.onRoof && p.hook === -1 && tick - p.pressTick <= HOP_BUFFER && input.hold) {
+      p.vy = -ROOF_JUMP_SPEED * jumpMult(power);
+      p.vx += jumpPush(power);
+      p.noGrab = true;
+    }
+    // dash charges also come back in the air, one every DASH_RECHARGE ticks
+    if (power.id === 'dash') {
+      if (p.charges < powerCharges(power)) {
+        if (++p.cool >= DASH_RECHARGE) {
+          p.charges++;
+          p.cool = 0;
+        }
+      } else p.cool = 0;
+    }
+    p.held = input.hold;
+    if (p.invuln > 0) p.invuln--;
+  }
+
+  if (input.hold && p.hook === -1 && !p.noGrab) {
     const opts = hookOptions(course, p, tick);
     const idx = opts[input.choice];
     const h = course.hooks[idx];
@@ -142,21 +182,8 @@ export const step = (course: Course, p: PlayerState, input: Input): PlayerState 
   if (!input.hold && p.hook !== -1) p.hook = -1;
   // On a roof with nothing in reach, pressing hops: keep holding and you grab the first hook
   // that comes into range on the way up. Lets you get back to swinging after a slide.
-  const power = p.power ?? null;
-  if (input.hold && p.hook === -1 && p.onRoof && tick - p.pressTick <= HOP_BUFFER) {
+  if (input.hold && p.hook === -1 && p.onRoof && tick - p.pressTick <= HOP_BUFFER && power?.id !== 'jump') {
     p.vy = -ROOF_JUMP_SPEED * jumpMult(power);
-    if (power) p.vx += jumpPush(power);
-  }
-  if (power) {
-    // dash: a fresh press in mid-air with nothing to grab
-    if (power.id === 'dash' && input.hold && !p.held && p.hook === -1 && !p.onRoof && p.charges > 0) {
-      p.charges--;
-      p.dashes++;
-      p.vx = Math.max(p.vx, 0) + DASH_SPEED;
-      p.vy = Math.min(p.vy, -DASH_LIFT);
-    }
-    p.held = input.hold;
-    if (p.invuln > 0) p.invuln--;
   }
   const safe = p.invuln > 0;
   const wasOnRoof = p.onRoof;

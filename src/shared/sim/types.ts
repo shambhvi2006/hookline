@@ -113,6 +113,12 @@ export type PlayerState = {
   pressTick: number;
   /** hold on the previous tick, for every run (`held` is only kept with a power) */
   lastHold: boolean;
+  /** tick of the last let-go (an Air Dash fires on a quick second tap) */
+  releaseTick: number;
+  /** this press was spent on a dash or super jump: no grab until you let go */
+  noGrab: boolean;
+  /** ticks toward the next dash charge (dash power only) */
+  cool: number;
 };
 
 /** One entry per input *change*. Ticks must be strictly increasing. */

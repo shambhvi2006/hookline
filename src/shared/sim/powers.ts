@@ -17,6 +17,10 @@ export const JUMP_PUSH = [60, 110, 160] as const;
 export const DASH_CHARGES = [1, 2, 3] as const;
 export const DASH_SPEED = 430; // added forward
 export const DASH_LIFT = 160; // at least this much upward speed after a dash
+/** A tap this soon after letting go (0.25 s) is a dash, not a grab. */
+export const DASH_WINDOW = 30;
+/** A used dash comes back after this long (3 s), on top of refilling on roofs. */
+export const DASH_RECHARGE = 360;
 /** Hits you survive per run. */
 export const SHIELD_HITS = [1, 2, 3] as const;
 export const SHIELD_TICKS = 120; // 1 s of safety after a hit

@@ -121,7 +121,7 @@ src/
 ## Engagement features (Nov 24)
 - Share: POST /api/share {kind, levels?, note?} → shared/service/share.ts writes the card from verified data (best, medal, rank, streak; level row only from 🟩🟨🟥⬛); 5/day. See "Score comments" below for where it goes.
 - Medals (shared/medals.ts): gold ≤ par + 1 s, silver ≤ par + 4 s, bronze = finish.
-- Flow/near-miss are client-only (Play): flow = grabs without a roof (melody follows it); near miss = within 7 px of spikes/walls/movers → CLOSE! + 260 ms slow-mo (not with prefers-reduced-motion).
+- Flow/near-miss are client-only (Play): flow = grabs without a roof (melody follows it); near miss = within 7 px of spikes/walls/movers → CLOSE! pop. No slow-mo (removed Dec 4: it felt rigged).
 - Skies (client/game/skies.ts): personal, cosmetic; chunk/layer texture keys include the sky id. Unlocks from local progress (goldDays, starDays, bestEndless via recordAchievement).
 - Today also returns `rival` (player just above you / slowest finisher) and `live` (distinct users in per-minute `live:{minute}` hashes, 5 min expiry; KV has `expire`).
 - Client prunes per-day localStorage records older than 10 days; Play restarts into the new day after midnight UTC (between runs only).
@@ -130,7 +130,7 @@ src/
 - Modes: daily 6-level course (main, fastest score), community levels (Yash's idea), endless (last, if time).
 - Community levels: build → clear it yourself (server replays your clear) → publish as its own Reddit post; the post title is the level name. Two boards: fastest on the daily, and "hardest level" = lowest clear rate (min 20 attempts from 5+ players, creator's runs excluded).
 - Order: server + daily leaderboard (Phase 6) → community levels → daily post/splash (Phase 7) → endless → polish.
-- Swinger art is drawn at FIGURE_SCALE (1.25x) around the hitbox centre: cosmetic only.
+- Swinger art is drawn at FIGURE_SCALE (1.0 since Dec 4, was 1.25) around the hitbox centre: cosmetic only, kept close to the hitbox so hits look fair.
 - Unlock progress is local for now (finishes, deaths, days played); `bestRank` comes from the server in Phase 6.
 - Controls: left 28% of the screen = high hook, right 28% = far hook, middle (or Space/↑) = auto. Keys: ←/A high, →/D far. The choice is latched when you press.
 - Local preview without Reddit: `npm run build`, then `python3 -m http.server 5174 --directory dist/client` and open http://localhost:5174/game.html. On localhost the game is exposed as `window.__hookline` for debugging.
@@ -195,3 +195,8 @@ Works on mobile + desktop, no console errors, deterministic sim tests pass, and 
 - After a run: a big ↻ Retry button (→ ready, then hold to go) is the only way back in; taps elsewhere do nothing (keys still retry, the practice run keeps tap-to-retry). The mode switch and dock come back MENU_DELAY_MS (700 ms) after a run ends, so a tap meant for the game can't open another screen.
 - Roof hops need a fresh press on the roof or ≤ HOP_BUFFER (12 ticks) before landing (`p.pressTick`, `p.lastHold` in step.ts). Holding from earlier never hops: you run along the roof and grab the next hook. Daily fingerprints are unchanged.
 - Input: a press during a slow frame is latched (`tapLatch`) so it counts as at least one tick of hold.
+
+## Powers, ⚙ menu, fairness (Dec 4, second playtest)
+- Powers felt broken: Air Dash and Super Jump only fired with no hook in reach, which almost never happens. Now (step.ts): Air Dash = a fresh press in mid-air within DASH_WINDOW (30 ticks) of letting go, or with nothing to grab; the press is spent (`p.noGrab` until release); charges also come back one per DASH_RECHARGE (360 ticks) in the air. Super Jump = a fresh press on a roof always hops (grab on the way up). New PlayerState fields `releaseTick`, `noGrab`, `cool`. Power-free runs are unchanged (daily fingerprints pass); old stored dash/jump endless/level runs may replay differently.
+- The power chip says how to use it between runs (`POWER_HOW`: "let go + tap fast", "tap on a roof").
+- Top of the screen: one ⚙ button (game/settingsMenu.ts, DOM overlay) with Ghosts / Sound / How to play replaces the 👻 ? 🔊 buttons. No attempt count; the daily start screen hides the level label (the twist chip says it). Ghosts off hides every ghost, the challenger too; picking a challenger turns ghosts back on.

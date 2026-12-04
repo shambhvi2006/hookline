@@ -63,6 +63,34 @@ void test('air dash pushes forward once per landing', () => {
   assert.ok(q.vx <= vx0);
 });
 
+void test('a quick second tap after letting go dashes instead of grabbing', () => {
+  const c = flat({ buildings: [], hooks: [{ bx: START_X + 60, y: START_Y - 60, amp: 0, freq: 0, phase: 0 }] });
+  const slow = newPlayer(c, { id: 'dash', level: 1 });
+  step(c, slow, { hold: true, choice: 'auto' }); // grabs (a hook is in reach)
+  assert.equal(slow.dashes, 0);
+  assert.equal(slow.hook, 0);
+  const p = newPlayer(c, { id: 'dash', level: 1 });
+  step(c, p, { hold: true, choice: 'auto' });
+  step(c, p, { hold: false, choice: 'auto' });
+  step(c, p, { hold: true, choice: 'auto' }); // quick re-tap
+  assert.equal(p.dashes, 1);
+  assert.equal(p.hook, -1);
+  // the dash charge comes back in the air (swing on the hook meanwhile)
+  step(c, p, { hold: false, choice: 'auto' });
+  for (let i = 0; i < 400; i++) step(c, p, { hold: true, choice: 'auto' });
+  assert.equal(p.dead, null);
+  assert.equal(p.charges, 1);
+});
+
+void test('super jump hops even with a hook in reach', () => {
+  const c = flat({ hooks: [{ bx: START_X + 40, y: 200, amp: 0, freq: 0, phase: 0 }] });
+  const p = newPlayer(c, { id: 'jump', level: 1 });
+  const idle: Input = { hold: false, choice: 'auto' };
+  while (!p.onRoof) step(c, p, idle);
+  step(c, p, { hold: true, choice: 'auto' });
+  assert.ok(p.vy < -100);
+});
+
 void test('dash charges refill on a roof', () => {
   const c = flat();
   const p = newPlayer(c, { id: 'dash', level: 2 });

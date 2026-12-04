@@ -52,6 +52,7 @@ import { askShareNote } from '../game/shareDialog';
 import { flushPending, keepPending } from '../game/pending';
 import { levelStars, loadStars, recordDailyStars, recordLevelStars } from '../game/stars';
 import { applyCoins, equippedPower, loadWallet } from '../game/wallet';
+import { openSettings } from '../game/settingsMenu';
 import { POWER_INFO } from '../../shared/wallet';
 import { loadRewards, rewardReady } from '../game/rewards';
 import type { CoinsInfo, Ghost, WatchResponse } from '../../shared/api';
@@ -85,7 +86,8 @@ const EDGE_ZONE = 0.28; // left/right fraction of the screen for high/far
 const DEPTH_X = 14; // fake-3D extrusion of buildings (px right / up)
 const DEPTH_Y = -9;
 const LAYER_W = 2048; // parallax texture width (tiles)
-const FIGURE_SCALE = 1.25;
+const POWER_HOW: Record<Power['id'], string> = { jump: 'tap on a roof', dash: 'let go + tap fast', shield: 'automatic', rope: 'automatic' };
+const FIGURE_SCALE = 1; // drawn at hitbox size: what you see touching is what kills you
 const DOCK_H = 62; // bottom menu dock
 const TAB_H = 44; // Daily / Endless / Levels switch above the dock
 const REDUCED_MOTION = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -262,7 +264,6 @@ export class Play extends Phaser.Scene {
   private flowAt = -9999;
   private flowText!: Phaser.GameObjects.Text;
   private nearAt = -9999;
-  private slowUntil = 0;
   private dayCheckAt = 0;
   private trainAt = -9999;
   private searchAt = -9999;
@@ -274,10 +275,9 @@ export class Play extends Phaser.Scene {
   private decor: (bi: number) => { lit: number; kind: number; at: number } = () => ({ lit: 0, kind: 0, at: 0 });
   private passedBest = false;
   private bestTag!: Phaser.GameObjects.Text;
-  private muteBtn!: Phaser.GameObjects.Text;
-  private helpBtn!: Phaser.GameObjects.Text;
+  private gearBtn!: Phaser.GameObjects.Text;
+  private menuOpen = false;
   /** 👻 button: show or hide the ghosts (saved): par, your best and other players'; only a challenger you picked stays */
-  private ghostBtn!: Phaser.GameObjects.Text;
   /** after a run: the only way back in (taps elsewhere do nothing), see press() */
   private retryBtn!: Phaser.GameObjects.Text;
   /** a press since the last sim tick: a quick tap during a slow frame still counts as one tick of hold */
@@ -480,44 +480,17 @@ export class Play extends Phaser.Scene {
       sfx.click();
       void this.share();
     });
-    this.muteBtn = text(18, THEME.hud, '700')
+    this.gearBtn = text(18, THEME.hud, '800')
       .setOrigin(1, 0)
-      .setPadding(12, 10, 12, 10) // ≥ 44 px touch target
+      .setText('⚙')
+      .setPadding(14, 10, 14, 10) // ≥ 44 px touch target
       .setBackgroundColor('#2a2f6a')
       .setShadow(0, 0, '#000', 0)
       .setInteractive({ useHandCursor: true });
-    this.muteBtn.on('pointerup', () => {
-      if (this.mode === 'run') return;
-      setMuted(!isMuted());
+    this.gearBtn.on('pointerup', () => {
+      if (this.mode === 'run' || this.menuOpen) return;
       sfx.click();
-    });
-    this.ghostBtn = text(18, THEME.hud, '800')
-      .setOrigin(1, 0)
-      .setPadding(10, 10, 10, 10)
-      .setBackgroundColor('#2a2f6a')
-      .setShadow(0, 0, '#000', 0)
-      .setInteractive({ useHandCursor: true });
-    this.ghostBtn.on('pointerup', () => {
-      if (this.mode === 'run') return;
-      sfx.click();
-      this.ghostsOff = !this.ghostsOff;
-      write('hookline:ghostsOff', this.ghostsOff);
-      this.popText.setText(this.ghostsOff ? 'Ghosts off' : 'Ghosts on').setColor(THEME.hud);
-      this.popAt = this.time.now + 600;
-    });
-    this.helpBtn = text(18, THEME.hud, '800')
-      .setOrigin(1, 0)
-      .setText('?')
-      .setPadding(17, 10, 17, 10)
-      .setBackgroundColor('#2a2f6a')
-      .setShadow(0, 0, '#000', 0)
-      .setInteractive({ useHandCursor: true });
-    this.helpBtn.on('pointerup', () => {
-      if (this.mode === 'run') return;
-      sfx.click();
-      const tg = this.target;
-      if (tg.kind === 'mode') this.startModeDemo();
-      else this.scene.start('HowTo');
+      this.openMenu();
     });
     this.serverText = text(13, THEME.hud, '700').setOrigin(0.5, 0).setAlign('center');
     this.tipText = text(16, THEME.gold, '800').setOrigin(0.5, 0).setAlign('center');
@@ -544,9 +517,7 @@ export class Play extends Phaser.Scene {
       ...this.modeTabs.flatMap((t) => [t.label, t.zone]),
       this.powerText,
       this.bestTag,
-      this.muteBtn,
-      this.helpBtn,
-      this.ghostBtn,
+      this.gearBtn,
       this.shareBtn,
       this.flowText,
       this.releaseText,
@@ -927,6 +898,25 @@ export class Play extends Phaser.Scene {
     const g = this.challenges[i];
     this.chalIdx = g ? i : -1;
     if (g) this.others.push({ username: g.username, rank: g.rank, look: g.look, path: trace(this.course, g.log), challenge: true, score: g.score });
+    if (g && this.ghostsOff) this.setGhostsOff(false);
+  }
+
+  private setGhostsOff(off: boolean): void {
+    this.ghostsOff = off;
+    write('hookline:ghostsOff', off);
+  }
+
+  /** ⚙: ghosts, sound, how to play. */
+  private openMenu(): void {
+    const tg = this.target;
+    this.menuOpen = true;
+    void openSettings([
+      { kind: 'toggle', icon: '👻', label: 'Ghosts', on: !this.ghostsOff, set: (on) => this.setGhostsOff(!on) },
+      { kind: 'toggle', icon: '🔊', label: 'Sound', on: !isMuted(), set: (on) => setMuted(!on) },
+      { kind: 'action', icon: '?', label: tg.kind === 'mode' ? 'Watch the demo' : 'How to play', run: () => (tg.kind === 'mode' ? this.startModeDemo() : this.scene.start('HowTo')) },
+    ]).then(() => {
+      this.menuOpen = false;
+    });
   }
 
   /** How your finish compares with the challenger you're racing. */
@@ -1016,7 +1006,6 @@ export class Play extends Phaser.Scene {
     this.passedBest = false;
     this.flow = 0;
     this.nearAt = -9999;
-    this.slowUntil = 0;
     sfx.reset();
   }
 
@@ -1147,7 +1136,7 @@ export class Play extends Phaser.Scene {
       this.timeScale = teach ? this.timeScale * Math.exp(-dt * 14) : lerp(this.timeScale, 1, 1 - Math.exp(-dt * 6));
     } else {
       this.prompt = null;
-      this.timeScale = this.time.now < this.slowUntil ? 0.4 : this.demoIdx >= 0 ? 1.25 : 1;
+      this.timeScale = this.demoIdx >= 0 ? 1.25 : 1;
     }
     if (this.mode === 'run') {
       this.acc += dt * this.timeScale;
@@ -1202,7 +1191,7 @@ export class Play extends Phaser.Scene {
     this.drawHud(pos);
   }
 
-  /** Skimmed past something deadly by a hair: a "CLOSE!" pop and a split-second slow-mo. */
+  /** Skimmed past something deadly by a hair: a "CLOSE!" pop (no slow-mo: time never bends). */
   private checkNearMiss(): void {
     const p = this.p;
     if (p.dead || p.onRoof || this.time.now - this.nearAt < 900 || this.target.kind === 'tutorial') return;
@@ -1223,7 +1212,6 @@ export class Play extends Phaser.Scene {
     for (const m of c.movers) if (Math.abs(m.x - p.x) < m.len + m.amp + 80) near = Math.min(near, moverDistance(m, p.tick, p.x, p.y) - r);
     if (near > 0 && near < 7) {
       this.nearAt = this.time.now;
-      if (!REDUCED_MOTION) this.slowUntil = this.time.now + 260;
       this.popText.setText('CLOSE!').setColor('#7cf7d4');
       this.popAt = this.time.now;
       sfx.nearMiss();
@@ -1379,12 +1367,13 @@ export class Play extends Phaser.Scene {
     this.splitText.setPosition(w / 2, h * 0.2);
     this.zoneLeft.setPosition(pad, h - pad);
     this.zoneRight.setPosition(w - pad, h - pad);
-    this.serverText.setPosition(w / 2, h * 0.14 + 58).setWordWrapWidth(w - 40);
+    const chipY = Math.max(h * 0.14, pad + 112); // below the power chip
+    this.serverText.setPosition(w / 2, chipY + 58).setWordWrapWidth(w - 40);
     this.msg2.setWordWrapWidth(w - pad * 4);
     this.starText.setPosition(pad, pad + 70);
     this.powerText.setPosition(pad - 4, pad + 70);
-    this.twistText.setPosition(w / 2, h * 0.14);
-    this.twistBlurb.setPosition(w / 2, h * 0.14 + 32).setWordWrapWidth(w - pad * 4);
+    this.twistText.setPosition(w / 2, chipY);
+    this.twistBlurb.setPosition(w / 2, chipY + 32).setWordWrapWidth(w - pad * 4);
     this.bannerSmall.setPosition(w / 2, h * 0.3);
     this.bannerBig.setPosition(w / 2, h * 0.3 + 32);
     this.bannerBig.setFontSize(Math.min(w, h) < 420 ? 28 : 36);
@@ -1978,7 +1967,7 @@ export class Play extends Phaser.Scene {
     const par = this.ghostsOff ? null : this.ghostAt(this.parPath, ghostTick, alpha);
     if (par) drawSwinger(g, PAR_LOOK, par.x, par.y, pose(1), FIGURE_SCALE, 0.3);
     this.others.forEach((o, i) => {
-      if (this.ghostsOff && !o.challenge) {
+      if (this.ghostsOff) {
         this.tagTexts[i]?.setVisible(false);
         return;
       }
@@ -2217,35 +2206,29 @@ export class Play extends Phaser.Scene {
     // timer / attempts / section
     const e = this.endless;
     this.timerText.setText(e ? `${metres(this.mode === 'ready' ? 0 : Math.max(pos.x, p.maxX))} m` : fmt(this.mode === 'ready' ? 0 : p.tick));
-    if (e)
-      this.attemptText.setText(
-        `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
-          (this.record.bestMaxX > 0 ? `  ·  best ${metres(this.record.bestMaxX)} m` : '') +
-          (this.mode === 'run' ? `  ·  ${fmt(p.tick)}s` : ''),
-      );
-    else if (this.target.kind === 'daily') {
-      // daily: your best with its medal, and the next medal to chase
+    // one quiet line under the clock: your best and the next thing to chase (no attempt count)
+    const line: string[] = [];
+    if (e) {
+      if (this.record.bestMaxX > 0) line.push(`best ${metres(this.record.bestMaxX)} m`);
+      if (this.mode === 'run') line.push(`${fmt(p.tick)}s`);
+    } else if (this.target.kind === 'daily') {
       const par = this.daily.parTicks;
       const best = this.record.bestScore;
       const medal = best !== null ? medalFor(best, par) : null;
       const next = medal === 'gold' ? null : medal === 'silver' ? 'gold' : 'silver';
-      this.attemptText.setText(
-        `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
-          (best !== null && medal ? `  ·  best ${fmt(best)} ${MEDAL_EMOJI[medal]}` : '') +
-          (next ? `  ·  ${MEDAL_EMOJI[next]} ${fmt(medalTarget(next, par))}` : `  ·  par ${fmt(par)}`),
-      );
-    } else
-      this.attemptText.setText(
-        `attempt ${this.record.attempts + (this.mode === 'run' || this.mode === 'ready' ? 1 : 0)}` +
-          (this.record.bestScore !== null ? `  ·  best ${fmt(this.record.bestScore)}` : '') +
-          (this.daily.parTicks > 0 ? `  ·  ${this.target.kind === 'level' ? 'creator' : 'par'} ${fmt(this.daily.parTicks)}` : ''),
-      );
+      if (best !== null && medal) line.push(`best ${fmt(best)} ${MEDAL_EMOJI[medal]}`);
+      line.push(next ? `${MEDAL_EMOJI[next]} ${fmt(medalTarget(next, par))}` : `par ${fmt(par)}`);
+    } else {
+      if (this.record.bestScore !== null) line.push(`best ${fmt(this.record.bestScore)}`);
+      if (this.daily.parTicks > 0) line.push(`${this.target.kind === 'level' ? 'creator' : 'par'} ${fmt(this.daily.parTicks)}`);
+    }
+    this.attemptText.setText(line.join('  ·  '));
     const tg = this.target;
     if (tg.kind === 'mode') {
       this.sectionText.setText(`${MODE_INFO[tg.mode].name}\nLevel ${tg.index + 1} of ${LEVELS_PER_MODE}`);
     } else if (tg.kind === 'daily') {
       const lvl = sectionIndexAt(c, Math.max(0, pos.x));
-      this.sectionText.setText(`Level ${lvl + 1} · ${sectionAt(c, Math.max(0, pos.x))}${c.twist !== 'calm' ? `\n${TWIST_INFO[c.twist].title}` : ''}`);
+      this.sectionText.setText(`Level ${lvl + 1} · ${sectionAt(c, Math.max(0, pos.x))}`);
     } else if (tg.kind === 'endless') {
       const z = zoneOf(Math.max(0, pos.x));
       this.sectionText.setText(`Endless · Zone ${z + 1}\n${zoneName(z)}`);
@@ -2260,7 +2243,7 @@ export class Play extends Phaser.Scene {
       const left = this.mode === 'run' ? p.charges : powerCharges(pw);
       const pips = pw.id === 'dash' || pw.id === 'shield' ? ` ${'●'.repeat(left)}${'○'.repeat(Math.max(0, powerCharges(pw) - left))}` : ` Lv${pw.level}`;
       this.powerText
-        .setText(`${info.icon} ${info.name.toUpperCase()}${pips}`)
+        .setText(`${info.icon} ${info.name.toUpperCase()}${pips}${this.mode === 'run' ? '' : `  ·  ${POWER_HOW[pw.id]}`}`)
         .setBackgroundColor(`#${info.color.toString(16).padStart(6, '0')}33`)
         .setVisible(true);
     } else this.powerText.setVisible(tg.kind === 'endless' && this.mode !== 'run').setText('⚡ no power · tap to pick one').setBackgroundColor('#ffffff14');
@@ -2382,17 +2365,12 @@ export class Play extends Phaser.Scene {
     const justEnded = (this.mode === 'dead' || this.mode === 'won') && this.time.now - this.endedAt < MENU_DELAY_MS;
     this.drawDock(this.mode !== 'run' && !starsPanel && !justEnded);
     const pad2 = Math.max(14, Math.min(24, w * 0.04));
-    this.muteBtn
-      .setText(isMuted() ? '🔇' : '🔊')
-      .setPosition(w - pad2, pad2 + 62)
-      .setVisible(this.mode !== 'run');
-    const helpOn = this.mode !== 'run' && !this.watch && tg.kind !== 'tutorial' && tg.kind !== 'test';
-    this.helpBtn.setPosition(w - pad2 - this.muteBtn.width - 8, pad2 + 62).setVisible(helpOn);
-    this.ghostBtn
-      .setText(this.ghostsOff ? '👻✕' : '👻')
-      .setAlpha(this.ghostsOff ? 0.6 : 1)
-      .setPosition(this.helpBtn.x - (helpOn ? this.helpBtn.width + 8 : 0), pad2 + 62)
-      .setVisible(this.mode !== 'run' && !this.watch && tg.kind !== 'tutorial' && tg.kind !== 'test');
+    const gearOn = this.mode !== 'run' && !this.watch && tg.kind !== 'tutorial' && tg.kind !== 'test';
+    this.gearBtn.setPosition(w - pad2, pad2 + 8).setVisible(gearOn);
+    // the level name sits left of ⚙ between runs; daily start screen: the twist chip says it
+    this.sectionText
+      .setX(gearOn ? w - pad2 - this.gearBtn.width - 10 : w - pad2)
+      .setVisible(!(tg.kind === 'daily' && this.mode === 'ready'));
     this.zoneLeft.setVisible(this.mode === 'run' && !this.watch);
     this.zoneRight.setVisible(this.mode === 'run' && !this.watch);
     const sv = this.server;
