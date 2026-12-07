@@ -21,6 +21,25 @@ export const MAX_ATTEMPTS_PER_DAY = 3000;
 const TOP_GHOSTS = 3;
 
 export const dayOf = (now: Date): string => now.toISOString().slice(0, 10);
+/** How many past days a board can be looked at (the boards themselves are kept). */
+export const BOARD_DAYS_BACK = 7;
+/** The day a board request asks for: a valid UTC day from the last BOARD_DAYS_BACK days, else today. */
+export const boardDay = (q: unknown, now: Date): string => {
+  const today = dayOf(now);
+  if (typeof q !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(q) || Number.isNaN(Date.parse(q))) return today;
+  const oldest = dayOf(new Date(now.getTime() - BOARD_DAYS_BACK * 86_400_000));
+  return q > today || q < oldest ? today : q;
+};
+/** A run that started before 00:00 UTC still counts for its own day if it arrives this soon after. */
+export const DAY_GRACE_MS = 20 * 60_000;
+/** The day a submitted run counts for: today, or yesterday just after midnight. Else 'stale day'. */
+export const runDay = (clientDay: unknown, now: Date): string => {
+  const today = dayOf(now);
+  if (clientDay === today) return today;
+  const sinceMidnight = now.getTime() - Date.parse(`${today}T00:00:00Z`);
+  if (typeof clientDay === 'string' && sinceMidnight < DAY_GRACE_MS && clientDay === new Date(Date.parse(today) - 86_400_000).toISOString().slice(0, 10)) return clientDay;
+  throw new RunRejected('stale day');
+};
 export const prevDay = (day: string): string => new Date(Date.parse(day) - 86_400_000).toISOString().slice(0, 10);
 
 const K = {
@@ -223,10 +242,9 @@ export class RunRejected extends Error {}
  * only the server's result. The client's own claims (time, stars) are never trusted.
  */
 export const submitRun = async (kv: KV, user: string, body: unknown, now: Date): Promise<RunResponse> => {
-  const day = dayOf(now);
   if (typeof body !== 'object' || body === null) throw new RunRejected('bad request');
   const { day: clientDay, log } = body as Record<string, unknown>;
-  if (clientDay !== day) throw new RunRejected('stale day');
+  const day = runDay(clientDay, now);
   if (!isValidLog(log)) throw new RunRejected('invalid input log');
 
   const attempts = await kv.hIncrBy(K.attempts(day), user, 1);
@@ -384,8 +402,7 @@ export const rankOn = async (kv: KV, board: string, user: string): Promise<numbe
 /** The stored run behind a daily board row (for watching it). */
 export const dailyBestKey = (now: Date, user: string): string => K.best(dayOf(now), user);
 
-export const getLeaderboard = async (kv: KV, user: string | null, now: Date, limit = 50): Promise<LeaderboardResponse> => {
-  const day = dayOf(now);
+export const getLeaderboard = async (kv: KV, user: string | null, now: Date, limit = 50, day = dayOf(now)): Promise<LeaderboardResponse> => {
   const b = await readBoard(kv, user, K.board(day), (u) => K.best(day, u), limit);
   return { type: 'leaderboard', day, ...b };
 };

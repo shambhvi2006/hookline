@@ -201,3 +201,8 @@ Works on mobile + desktop, no console errors, deterministic sim tests pass, and 
 - The power chip says how to use it between runs (`POWER_HOW`: "let go + tap fast", "tap on a roof").
 - Top of the screen: one ⚙ button (game/settingsMenu.ts, DOM overlay) with Ghosts / Sound / How to play replaces the 👻 ? 🔊 buttons. No attempt count; the daily start screen hides the level label (the twist chip says it). Ghosts off hides every ghost, the challenger too; picking a challenger turns ghosts back on.
 - Practice run shows once per player: `hookline:practice:v1` locally plus `tutorial:{user}` in Redis (POST /api/tutorial from markHowToSeen); today's `me.tutorialDone` (tutorial key or any streak) skips it on a new device/webview. "?" next to ⚙ starts the practice run (in a mode: the demo); the ⚙ menu keeps Ghosts, Sound and the How-to cards.
+
+## Past boards, midnight runs, share timing (Dec 7)
+- Boards are per UTC day (reset 00:00 UTC = 5:30 am IST): nothing was lost, the Ranks screen just couldn't show earlier days. GET /api/leaderboard and /api/endless/leaderboard take `?day=` (`boardDay`: last BOARD_DAYS_BACK = 7 days, else today). Ranks (daily/endless) has ◀ ▶ to step back; past days say "Final results", can't be watched (other course); today shows the reset time in local time.
+- `runDay`: a daily/endless run for yesterday still counts if it arrives ≤ DAY_GRACE_MS (20 min) after midnight UTC (it used to be rejected as stale day).
+- Share waits for the run being saved (`Play.saving`) and flushes pending runs first; if the server still says "finish the course first"/"no endless run", it retries once after 1.5 s. (Tapping Share right after a finish used to fail because the run hadn't reached the server.)

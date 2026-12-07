@@ -7,7 +7,7 @@ import { isValidLog } from '../sim/replay.ts';
 import type { KV } from './kv.ts';
 import { parsePower } from '../sim/powers.ts';
 import { ownedPower, payFor } from './wallet.ts';
-import { RunRejected, WORLD_ID, dayOf, looksFor, markLive, parseJson, rankOn, readBoard, recordBest } from './service.ts';
+import { RunRejected, WORLD_ID, dayOf, runDay, looksFor, markLive, parseJson, rankOn, readBoard, recordBest } from './service.ts';
 
 export const MAX_ENDLESS_ATTEMPTS = 3000;
 const TOP_GHOSTS = 2;
@@ -68,10 +68,9 @@ export const getEndless = async (kv: KV, user: string | null, now: Date): Promis
 
 /** Re-plays the inputs on the server's copy of today's city; only that distance counts. */
 export const submitEndlessRun = async (kv: KV, user: string, body: unknown, now: Date): Promise<EndlessRunResponse> => {
-  const day = dayOf(now);
   if (typeof body !== 'object' || body === null) throw new RunRejected('bad request');
   const { day: clientDay, log } = body as Record<string, unknown>;
-  if (clientDay !== day) throw new RunRejected('stale day');
+  const day = runDay(clientDay, now);
   if (!isValidLog(log, ENDLESS_MAX_TICKS)) throw new RunRejected('invalid input log');
   const power = await ownedPower(kv, user, body);
   const attempts = await kv.hIncrBy(K.attempts(day), user, 1);
@@ -97,8 +96,7 @@ export const submitEndlessRun = async (kv: KV, user: string, body: unknown, now:
   };
 };
 
-export const getEndlessBoard = async (kv: KV, user: string | null, now: Date, open = false, limit = 50): Promise<LeaderboardResponse> => {
-  const day = dayOf(now);
+export const getEndlessBoard = async (kv: KV, user: string | null, now: Date, open = false, limit = 50, day = dayOf(now)): Promise<LeaderboardResponse> => {
   const b = await readBoard(kv, user, open ? K.board(day) : K.fairBoard(day), (u) => keysFor(day, u, open).best, limit, parseEndlessBest);
   const fix = <T extends { score: number }>(r: T): T => ({ ...r, score: Math.abs(r.score), stars: 0 });
   return { type: 'leaderboard', day, rows: b.rows.map(fix), me: b.me ? fix(b.me) : null, players: b.players, endless: true, boards: open ? 'open' : 'fair' };

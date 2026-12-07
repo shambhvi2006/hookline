@@ -67,7 +67,8 @@ export const fetchToday = (): Promise<TodayResponse | null> => call<TodayRespons
 export const postRun = (day: string, log: InputLog): Promise<RunResponse | null> =>
   call<RunResponse>('/api/run', 'run', { method: 'POST', body: JSON.stringify({ day, log }) });
 
-export const fetchLeaderboard = (): Promise<LeaderboardResponse | null> => call<LeaderboardResponse>('/api/leaderboard', 'leaderboard');
+export const fetchLeaderboard = (day?: string): Promise<LeaderboardResponse | null> =>
+  call<LeaderboardResponse>(`/api/leaderboard${day ? `?day=${day}` : ''}`, 'leaderboard');
 
 export const postLook = (look: Look): Promise<LookResponse | null> =>
   call<LookResponse>('/api/look', 'look', { method: 'POST', body: JSON.stringify({ look }) });
@@ -81,8 +82,12 @@ export const fetchEndless = (): Promise<EndlessResponse | null> => call<EndlessR
 export const postEndlessRun = (day: string, log: InputLog, power: Power | null): Promise<EndlessRunResponse | null> =>
   call<EndlessRunResponse>('/api/endless/run', 'endlessRun', { method: 'POST', body: JSON.stringify({ day, log, power }) });
 
-export const fetchEndlessBoard = (open = false): Promise<LeaderboardResponse | null> =>
-  call<LeaderboardResponse>(`/api/endless/leaderboard${open ? '?board=open' : ''}`, 'leaderboard');
+export const fetchEndlessBoard = (open = false, day?: string): Promise<LeaderboardResponse | null> => {
+  const q = new URLSearchParams();
+  if (open) q.set('board', 'open');
+  if (day) q.set('day', day);
+  return call<LeaderboardResponse>(`/api/endless/leaderboard${q.size ? `?${q.toString()}` : ''}`, 'leaderboard');
+};
 
 // ---------------------------------------------------------------- community levels
 

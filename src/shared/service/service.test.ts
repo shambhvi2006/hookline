@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { MemoryKV } from './kv.ts';
-import { GRAVE_BUCKET, RunRejected, courseFor, dayOf, getLeaderboard, getToday, saveLook, submitRun } from './service.ts';
+import { GRAVE_BUCKET, RunRejected, boardDay, courseFor, dayOf, getLeaderboard, getToday, saveLook, submitRun } from './service.ts';
 import { STAR_BONUS_TICKS } from '../sim/step.ts';
 import { DEFAULT_LOOK } from '../swinger.ts';
 import type { InputLog } from '../sim/types.ts';
@@ -104,4 +104,28 @@ void test('streak counts consecutive days', async () => {
   assert.equal((await submitRun(kv, 'hal', { day: dayOf(d1), log: fallLog }, d1)).streak, 1);
   assert.equal((await submitRun(kv, 'hal', { day: dayOf(d2), log: fallLog }, d2)).streak, 2);
   assert.equal((await submitRun(kv, 'hal', { day: dayOf(d4), log: fallLog }, d4)).streak, 1);
+});
+
+void test("yesterday's board stays readable (last 7 days only)", async () => {
+  const kv = new MemoryKV();
+  await submitRun(kv, 'alice', { day: DAY, log: par() }, NOW);
+  const tomorrow = new Date(NOW.getTime() + 86_400_000);
+  assert.equal((await getLeaderboard(kv, 'alice', tomorrow)).rows.length, 0);
+  const past = await getLeaderboard(kv, 'alice', tomorrow, 50, boardDay(DAY, tomorrow));
+  assert.equal(past.day, DAY);
+  assert.equal(past.rows[0]?.username, 'alice');
+  const later = new Date(NOW.getTime() + 9 * 86_400_000);
+  assert.equal(boardDay(DAY, later), dayOf(later)); // too old: today instead
+  assert.equal(boardDay('2099-01-01', NOW), DAY); // the future: today
+  assert.equal(boardDay('nope', NOW), DAY);
+});
+
+void test('a run that crosses midnight UTC still counts for its own day', async () => {
+  const kv = new MemoryKV();
+  const justAfter = new Date(`${dayOf(new Date(NOW.getTime() + 86_400_000))}T00:05:00Z`);
+  const r = await submitRun(kv, 'bob', { day: DAY, log: par() }, justAfter);
+  assert.equal(r.rank, 1);
+  assert.equal((await getLeaderboard(kv, 'bob', NOW)).rows[0]?.username, 'bob');
+  const late = new Date(justAfter.getTime() + 30 * 60_000);
+  await assert.rejects(submitRun(kv, 'bob', { day: DAY, log: par() }, late), RunRejected);
 });

@@ -714,6 +714,9 @@ export class Play extends Phaser.Scene {
     return false;
   }
 
+  /** the last daily/endless run being sent to the server (Share waits for it) */
+  private saving: Promise<unknown> = Promise.resolve();
+
   private async share(): Promise<void> {
     if (this.shareState === 'sending' || this.shareState === 'asking' || this.shareState.startsWith('done')) return;
     this.shareState = 'asking';
@@ -725,7 +728,18 @@ export class Play extends Phaser.Scene {
     }
     this.shareState = 'sending';
     const kind = this.target.kind === 'endless' ? 'endless' : 'daily';
-    const r = await shareResult(kind === 'daily' ? { kind, levels: this.levelEmoji(), note } : { kind, note });
+    const day = this.day;
+    // the run you're sharing may still be on its way to the server: wait for it (and resend a
+    // run the server didn't get), or the server has nothing to share yet
+    await this.saving;
+    await flushPending(day);
+    const send = () => shareResult(kind === 'daily' ? { kind, levels: this.levelEmoji(), note } : { kind, note });
+    let r = await send();
+    if ('error' in r && /finish the course first|no endless run/.test(r.error)) {
+      await new Promise((ok) => setTimeout(ok, 1500));
+      await flushPending(day);
+      r = await send();
+    }
     if (!this.live) return;
     this.shareState = 'ok' in r ? (r.where === 'top' ? 'done-top' : 'done') : r.error;
   }
@@ -749,7 +763,7 @@ export class Play extends Phaser.Scene {
       const power = this.p.power;
       const day = this.day;
       const rank = -metres(this.p.maxX);
-      void postEndlessRun(day, log, power).then((res) => {
+      this.saving = postEndlessRun(day, log, power).then((res) => {
         if (res) void flushPending(day);
         else keepPending({ kind: 'endless', day, log, power, rank });
         this.gotCoins(res?.coins);
@@ -797,7 +811,7 @@ export class Play extends Phaser.Scene {
     const day = this.day;
     const finished = this.p.finished;
     const rank = this.p.tick - this.p.stars * STAR_BONUS_TICKS;
-    void postRun(day, log).then((res) => {
+    this.saving = postRun(day, log).then((res) => {
       if (res) void flushPending(day);
       else if (finished) keepPending({ kind: 'daily', day, log, power: null, rank });
       this.gotCoins(res?.coins);

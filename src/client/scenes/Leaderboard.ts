@@ -14,6 +14,15 @@ import { sfx } from '../game/sfx';
 
 const ROW_H = 54;
 const fmt = (ticks: number): string => (ticks / 120).toFixed(2);
+/** How far back the daily and endless boards go (same as BOARD_DAYS_BACK on the server). */
+const DAYS_BACK = 7;
+const utcDay = (back: number): string => new Date(Date.now() - back * 86_400_000).toISOString().slice(0, 10);
+const dayLabel = (day: string): string => new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+/** When today's boards reset, in the player's own clock (00:00 UTC). */
+const resetTime = (): string => {
+  const n = new Date();
+  return new Date(Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate() + 1)).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' });
+};
 
 export class Leaderboard extends Phaser.Scene {
   private board: LeaderboardResponse | null = null;
@@ -38,13 +47,18 @@ export class Leaderboard extends Phaser.Scene {
   private tabs: Phaser.GameObjects.Text[] = [];
   private watching: string | null = null;
   private watchFail = '';
+  /** daily / endless: days before today (0 = today) */
+  private daysBack = 0;
+  private prevBtn!: Phaser.GameObjects.Text;
+  private nextBtn!: Phaser.GameObjects.Text;
 
   constructor() {
     super('Leaderboard');
   }
 
-  create(data?: { levelId?: string; endless?: boolean; mode?: string; index?: number; open?: boolean }): void {
+  create(data?: { levelId?: string; endless?: boolean; mode?: string; index?: number; open?: boolean; back?: number }): void {
     this.open = data?.open === true;
+    this.daysBack = Math.max(0, Math.min(DAYS_BACK, Math.floor(data?.back ?? 0)));
     this.watching = null;
     this.watchFail = '';
     this.levelId = data?.levelId ?? null;
@@ -64,15 +78,22 @@ export class Leaderboard extends Phaser.Scene {
     uiCamera(this.cameras.main);
     this.cameras.main.fadeIn(160, 11, 14, 28);
     this.g = this.add.graphics().setDepth(1);
+    const when = this.daysBack === 0 ? 'today' : this.daysBack === 1 ? 'yesterday' : dayLabel(utcDay(this.daysBack));
     this.title = text(24, THEME.hud, '800').setText(
       this.levelId
         ? 'Fastest on this level'
         : this.endless
-          ? 'Endless · farthest today'
+          ? `Endless · ${when}`
           : this.modeRef
               ? `${MODE_INFO[this.modeRef.mode].name} ${this.modeRef.index + 1} · fastest`
-              : "Today's fastest",
+              : `Fastest · ${when}`,
     );
+    // daily and endless: step back through the last week's boards
+    const dated = !this.levelId && !this.modeRef;
+    const dayBtn = (label: string): Phaser.GameObjects.Text =>
+      text(18, THEME.hud, '800').setText(label).setPadding(16, 10, 16, 10).setBackgroundColor('#2a2f6a').setDepth(5).setVisible(dated);
+    this.prevBtn = dayBtn('◀');
+    this.nextBtn = dayBtn('▶');
     this.sub = text(13, THEME.hudMuted, '600');
     this.back = text(16, '#0b0e1c', '800').setText('◀ Back').setPadding(20, 12, 20, 12).setBackgroundColor('#ffd84a').setDepth(5);
     this.hideBtn = text(13, THEME.hud, '700').setPadding(12, 10, 12, 10).setBackgroundColor('#2a2f6a').setDepth(5);
@@ -97,11 +118,20 @@ export class Leaderboard extends Phaser.Scene {
         this.report(flag);
         return;
       }
+      for (const [btn, d] of [[this.prevBtn, 1], [this.nextBtn, -1]] as const) {
+        if (!btn.visible || !btn.getBounds().contains(p.x, p.y)) continue;
+        const back = this.daysBack + d;
+        if (back >= 0 && back <= DAYS_BACK) {
+          sfx.click();
+          this.scene.restart({ endless: this.endless, open: this.open, back });
+        }
+        return;
+      }
       const tab = this.tabs.findIndex((t) => t.visible && t.getBounds().contains(p.x, p.y));
       if (tab >= 0) {
         if ((tab === 1) !== this.open) {
           sfx.click();
-          this.scene.restart({ levelId: this.levelId ?? undefined, endless: this.endless, mode: this.modeRef?.mode, index: this.modeRef?.index, open: tab === 1 });
+          this.scene.restart({ levelId: this.levelId ?? undefined, endless: this.endless, mode: this.modeRef?.mode, index: this.modeRef?.index, open: tab === 1, back: this.daysBack });
         }
         return;
       }
@@ -113,7 +143,8 @@ export class Leaderboard extends Phaser.Scene {
         this.hideArt = !this.hideArt;
         saveHideArt(this.hideArt);
       } else {
-        const row = this.rowAt(p.y);
+        // past days' runs were on another course: they can't be watched on today's
+        const row = this.daysBack === 0 ? this.rowAt(p.y) : null;
         if (row) this.watch(row);
       }
     });
@@ -124,7 +155,8 @@ export class Leaderboard extends Phaser.Scene {
 
     const m = this.modeRef;
     const o = this.open;
-    void (this.levelId ? fetchLevelBoard(this.levelId, o) : this.endless ? fetchEndlessBoard(o) : m ? fetchModeBoard(m.mode, m.index, o) : fetchLeaderboard()).then((d) => {
+    const day = this.daysBack > 0 ? utcDay(this.daysBack) : undefined;
+    void (this.levelId ? fetchLevelBoard(this.levelId, o) : this.endless ? fetchEndlessBoard(o, day) : m ? fetchModeBoard(m.mode, m.index, o) : fetchLeaderboard(day)).then((d) => {
       if (!this.scene.isActive()) return;
       this.board = d;
       this.status = d ? 'ready' : 'offline';
@@ -246,6 +278,8 @@ export class Leaderboard extends Phaser.Scene {
     const w = vw(this);
     const h = vh(this);
     this.title.setPosition(16, 16);
+    this.nextBtn.setPosition(w - 16 - this.nextBtn.width, 12).setAlpha(this.daysBack > 0 ? 1 : 0.35);
+    this.prevBtn.setPosition(this.nextBtn.x - 8 - this.prevBtn.width, 12).setAlpha(this.daysBack < DAYS_BACK ? 1 : 0.35);
     this.back.setPosition(16, h - 16 - this.back.height);
     this.hideBtn.setPosition(w - 16 - this.hideBtn.width, h - 16 - this.hideBtn.height);
     let x = 16;
@@ -268,7 +302,10 @@ export class Leaderboard extends Phaser.Scene {
     g.fillGradientStyle(THEME.skyTop, THEME.skyTop, THEME.skyBottom, THEME.skyBottom, 1).fillRect(0, 0, w, h);
 
     const d = this.board;
-    const hint = this.watching
+    const past = this.daysBack > 0;
+    const hint = past
+      ? 'Final results for that day.'
+      : this.watching
       ? `Loading u/${this.watching}'s run…`
       : this.watchFail ||
         (d?.boards === 'fair'
@@ -287,8 +324,10 @@ export class Leaderboard extends Phaser.Scene {
             ? "Can't reach the server right now. Play on Reddit to see the board."
             : d?.endless
               ? d.players
-                ? `${d.players} ${d.players === 1 ? 'player' : 'players'} in today's endless city · same city for everyone`
-                : 'No one has run the endless city today. Go set the distance!'
+                ? `${d.players} ${d.players === 1 ? 'player' : 'players'} in ${past ? "that day's" : "today's"} endless city${past ? '' : ` · resets at ${resetTime()}`}`
+                : past
+                  ? 'No one ran the endless city that day.'
+                  : 'No one has run the endless city today. Go set the distance!'
               : d?.mode
               ? d.players
                 ? `${d.players} ${d.players === 1 ? 'player has' : 'players have'} cleared this level`
@@ -296,8 +335,12 @@ export class Leaderboard extends Phaser.Scene {
               : d?.level
               ? `${d.level.name} by u/${d.level.creator} · ${d.players} ${d.players === 1 ? 'player has' : 'players have'} cleared it`
               : d && d.players
-                ? `${d.players} ${d.players === 1 ? 'player has' : 'players have'} finished today · stars count −0.5 s each`
-                : 'No one has finished today yet. Be the first on the board!'),
+                ? past
+                  ? `${d.players} ${d.players === 1 ? 'player' : 'players'} finished that day`
+                  : `${d.players} ${d.players === 1 ? 'player has' : 'players have'} finished today · resets at ${resetTime()} · ◀ earlier days`
+                : past
+                  ? 'No one finished that day.'
+                  : `No one has finished today yet. Be the first! (resets at ${resetTime()} · ◀ earlier days)`),
       )
       .setPosition(16, 52)
       .setWordWrapWidth(w - 32);

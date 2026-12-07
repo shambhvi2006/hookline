@@ -20,7 +20,7 @@ import type {
   WatchResponse,
   RewardsResponse,
 } from '../../shared/api';
-import { RunRejected, getLeaderboard, getLook, getToday, markTutorial, reportArt, saveLook, submitRun } from '../../shared/service/service';
+import { RunRejected, boardDay, getLeaderboard, getLook, getToday, markTutorial, reportArt, saveLook, submitRun } from '../../shared/service/service';
 import { getLevel, getLevelBoard, listLevels, publishLevel, submitLevelRun } from '../../shared/service/levels';
 import { getEndless, getEndlessBoard, submitEndlessRun } from '../../shared/service/endless';
 import { getSplash } from '../../shared/service/daily-post';
@@ -70,7 +70,8 @@ api.post('/run', async (c) => {
 
 api.get('/leaderboard', async (c) => {
   try {
-    return c.json<LeaderboardResponse>(await getLeaderboard(redisKV, currentUser(), new Date()));
+    const now = new Date();
+    return c.json<LeaderboardResponse>(await getLeaderboard(redisKV, currentUser(), now, 50, boardDay(c.req.query('day'), now)));
   } catch (e) {
     console.error('leaderboard failed', e);
     return fail(c, 500, 'could not load leaderboard');
@@ -265,7 +266,8 @@ api.post('/rewards/claim', async (c) => {
 
 api.get('/endless/leaderboard', async (c) => {
   try {
-    return c.json<LeaderboardResponse>(await getEndlessBoard(redisKV, currentUser(), new Date(), c.req.query('board') === 'open'));
+    const now = new Date();
+    return c.json<LeaderboardResponse>(await getEndlessBoard(redisKV, currentUser(), now, c.req.query('board') === 'open', 50, boardDay(c.req.query('day'), now)));
   } catch (e) {
     return rejected(c, e, 'load endless board');
   }
