@@ -94,34 +94,35 @@ export const shareRun = async (
   now: Date,
   postId: string,
   ops: ShareOps,
-): Promise<{ type: 'share'; text: string; where: 'thread' | 'top' }> => {
+): Promise<{ type: 'share'; text: string; where: 'thread' }> => {
   const card = await shareText(kv, user, body, now);
   const n = await kv.hIncrBy(`share:${dayOf(now)}`, user, 1);
   if (n > MAX_SHARES_PER_DAY) throw new RunRejected('too many shares today');
   const note = cleanNote((body as Record<string, unknown>).note);
   const text = note ? `${note}\n\n---\n\n${card}` : card;
   try {
-    await postShare(kv, postId, ops, note, text);
+    await postShare(kv, postId, ops, text);
   } catch (e) {
     await kv.hIncrBy(`share:${dayOf(now)}`, user, -1); // a failed share doesn't use up one of today's
     throw e;
   }
   // a shared daily run becomes a ghost challenge anyone can race today
   if ((body as Record<string, unknown>).kind === 'daily') await addChallenge(kv, user, now);
-  return { type: 'share', text, where: note ? 'top' : 'thread' };
+  return { type: 'share', text, where: 'thread' };
 };
 
-const postShare = async (kv: KV, postId: string, ops: ShareOps, note: string | null, text: string): Promise<void> => {
-  if (note) await ops.reply(postId, text);
-  else {
-    const thread = await resultsThread(kv, postId, ops);
-    try {
-      await ops.reply(thread, text);
-    } catch (e) {
-      // only a removed results comment gets replaced; any other failure is reported as it is
-      if (!(await ops.gone(thread))) throw e;
-      console.error('results comment was removed, making a new one');
-      await ops.reply(await resultsThread(kv, postId, ops, true), text);
-    }
+/**
+ * Every score goes in as a reply to the post's one pinned results comment (Devvit Rules: no
+ * top-level score comments), with or without the player's own message.
+ */
+const postShare = async (kv: KV, postId: string, ops: ShareOps, text: string): Promise<void> => {
+  const thread = await resultsThread(kv, postId, ops);
+  try {
+    await ops.reply(thread, text);
+  } catch (e) {
+    // only a removed results comment gets replaced; any other failure is reported as it is
+    if (!(await ops.gone(thread))) throw e;
+    console.error('results comment was removed, making a new one');
+    await ops.reply(await resultsThread(kv, postId, ops, true), text);
   }
 };

@@ -1,6 +1,5 @@
-// The "Share my result" box: an optional message from the player. Without one, the card goes
-// in the post's results thread (a reply to the stickied comment); with one, it becomes a
-// top-level comment (message + card). Either way it is posted as the player, only from here.
+// The "Share my result" box: an optional message from the player, posted with the card as a
+// reply to the post's pinned results comment (never top-level). Posted as the player, only from here.
 
 import { FONT } from './theme';
 
@@ -20,7 +19,7 @@ export const askShareNote = (): Promise<string | null> =>
     box.style.cssText = `font-family:${CSS_FONT};color:#eef1fa;background:#141a44;border:2px solid #3a4a9c;border-radius:16px;padding:18px;width:100%;max-width:380px;box-sizing:border-box`;
     box.innerHTML = `
       <div style="font-weight:800;font-size:20px;margin-bottom:6px">Share your result</div>
-      <div style="color:#a3abc4;font-size:13px;margin-bottom:12px">Posted as you in the results thread. Add a message and it goes in the main comments instead.</div>
+      <div style="color:#a3abc4;font-size:13px;margin-bottom:12px">Posted as you, as a reply in the post's pinned results thread. Say how it went: which level got you, the trick you found.</div>
       <textarea id="hl-note" maxlength="${NOTE_MAX}" rows="3" placeholder="Add a message (optional)"
         style="width:100%;box-sizing:border-box;resize:none;font:600 16px ${CSS_FONT};padding:12px;border-radius:10px;border:2px solid #3a4a9c;background:#0b0e1c;color:#eef1fa"></textarea>
       <div id="hl-count" style="color:#6f789c;font-size:12px;text-align:right;margin:4px 0 12px">0 / ${NOTE_MAX}</div>
@@ -39,7 +38,6 @@ export const askShareNote = (): Promise<string | null> =>
     };
     note.addEventListener('input', () => {
       count.textContent = `${note.value.length} / ${NOTE_MAX}`;
-      go.textContent = note.value.trim() ? 'Post comment' : 'Share';
     });
     box.querySelector('#hl-cancel')?.addEventListener('click', () => done(null));
     wrap.addEventListener('click', (e) => e.target === wrap && done(null));

@@ -73,7 +73,7 @@ void test('sharing a daily run turns it into a ghost challenge anyone can race t
   assert.deepEqual(t.challenges[0]?.log, courseFor(DAY).parLog);
 });
 
-void test('score cards reply to one results comment per post; a message makes it top-level', async () => {
+void test('score cards (with or without a message) reply to one results comment per post', async () => {
   const kv = new MemoryKV();
   for (const u of ['a1', 'a2']) await submitRun(kv, u, { day: DAY, log: courseFor(DAY).parLog }, NOW);
   const { log, ops } = fakeOps();
@@ -83,8 +83,8 @@ void test('score cards reply to one results comment per post; a message makes it
   assert.deepEqual(log.threads, ['t3_p'], 'one results comment, made once');
   assert.deepEqual(log.replies.map((x) => x[0]), ['t1_res1', 't1_res1']);
   const r3 = await shareRun(kv, 'a1', { kind: 'daily', note: '  that last level!!  ' }, NOW, 't3_p', ops);
-  assert.equal(r3.where, 'top');
-  assert.equal(log.replies.at(-1)![0], 't3_p');
+  assert.equal(r3.where, 'thread');
+  assert.equal(log.replies.at(-1)![0], 't1_res1', 'never top-level');
   assert.match(log.replies.at(-1)![1], /^that last level!!\n\n---\n\n\*\*Hookline/);
   assert.equal(cleanNote('   '), null);
   assert.equal(cleanNote('!!!'), null);

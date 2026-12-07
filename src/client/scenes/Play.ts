@@ -53,6 +53,7 @@ import { flushPending, keepPending } from '../game/pending';
 import { levelStars, loadStars, recordDailyStars, recordLevelStars } from '../game/stars';
 import { applyCoins, equippedPower, loadWallet } from '../game/wallet';
 import { openSettings } from '../game/settingsMenu';
+import { journeyAppReady, journeyEnd, journeyProgress, journeyStart } from '../game/journey';
 import { POWER_INFO } from '../../shared/wallet';
 import { loadRewards, rewardReady } from '../game/rewards';
 import type { CoinsInfo, Ghost, WatchResponse } from '../../shared/api';
@@ -598,6 +599,7 @@ export class Play extends Phaser.Scene {
       this.startModeDemo();
     }
     void this.loadServer();
+    journeyAppReady();
     void loadWallet();
     void loadRewards();
   }
@@ -1024,6 +1026,11 @@ export class Play extends Phaser.Scene {
 
   // ---------------------------------------------------------------- run lifecycle
 
+  /** Runs that count as journeys: real play, not the practice run or a level being tested. */
+  private journeyOn(): boolean {
+    return this.target.kind !== 'tutorial' && this.target.kind !== 'test';
+  }
+
   private resetRun(): void {
     const tg = this.target;
     this.runPower = this.watch ? this.watch.power : tg.kind === 'endless' || tg.kind === 'level' || tg.kind === 'mode' ? equippedPower() : null;
@@ -1068,6 +1075,11 @@ export class Play extends Phaser.Scene {
     }
     this.shareState = 'idle';
     this.endedAt = this.time.now;
+    if (this.journeyOn()) {
+      if (this.endless) journeyEnd(true, p.maxX > this.record.bestMaxX, metres(p.maxX));
+      else if (p.finished) journeyEnd(true, true, (p.tick - p.stars * STAR_BONUS_TICKS) / 1.2);
+      else journeyEnd(false, false, (p.maxX / this.course.end) * 100);
+    }
     this.record.attempts++;
     this.totalAttempts++;
     saveTotalAttempts(this.totalAttempts);
@@ -1190,6 +1202,8 @@ export class Play extends Phaser.Scene {
         this.prev = { x: this.p.x, y: this.p.y };
         let hold = this.holding || this.tapLatch;
         this.tapLatch = false;
+        // Devvit Journeys: a run counts as started at its first let-go (a committed action)
+        if (!hold && !this.watch && this.p.tick > 0 && this.journeyOn()) journeyStart();
         if (this.watch) {
           const log = this.watch.log;
           while (this.watchIdx < log.length && log[this.watchIdx]!.t <= this.p.tick + 1) {
@@ -2768,6 +2782,7 @@ export class Play extends Phaser.Scene {
       this.level = lvl;
       this.bannerAt = now;
       sfx.level();
+      if (!this.endless && !this.watch && this.journeyOn()) journeyProgress(lvl / c.sections.length, `level_${lvl + 1}`);
     }
     // endless: passing your best distance today is worth a celebration
     if (this.endless && !this.passedBest && this.record.bestMaxX > 400 && p.x > this.record.bestMaxX) {
